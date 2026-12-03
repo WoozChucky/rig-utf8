@@ -70,8 +70,8 @@ outside_the_text :: () {
 }
 
 stray_bytes :: () {
-    // A continuation byte with no lead before it, and the lead bytes that
-    // start nothing.
+    // A continuation byte where a sequence would start, and the lead
+    // bytes that start nothing.
     check_rejected("\\x80", "a lone continuation byte");
     check_rejected("\\xbf", "a lone continuation byte");
     check_rejected("\\x80\\x80\\x80", "continuation bytes alone");
