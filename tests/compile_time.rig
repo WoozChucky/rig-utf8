@@ -13,8 +13,9 @@ POINTS :: int.[0x41, 0xE9, 0x7FF, 0x800, 0x20AC, 0xFFFF, 0x10000, 0x1F600, 0x10F
 TEXT :: #run text_of_points();
 CODE_POINTS :: #run utf8_code_points(TEXT);
 SUM :: #run sum_of_points(TEXT);
-PAIR :: #run utf8_surrogate_pair(0xD83D, 0xDE00);
-UNPAIRED :: #run utf8_surrogate_pair(0xDE00, 0xD83D);
+PAIR :: #run utf8_join_surrogates(0xD83D, 0xDE00);
+UNPAIRED :: #run utf8_join_surrogates(0xDE00, 0xD83D);
+SPLIT :: #run split_of_point(0x1F600);
 SIZE :: #run utf8_size(0x10FFFF);
 SURROGATE_SIZE :: #run utf8_size(0xD800);
 FIRST_BAD :: #run first_bad_of_bad_text();
@@ -44,6 +45,13 @@ sum_of_points :: (text: string) -> int {
     }
     return sum;
 }
+// utf8_split_surrogates's two results as one number, the high surrogate
+// times 0x10000 plus the low one.
+split_of_point :: (code_point: int) -> int {
+    high, low := utf8_split_surrogates(code_point);
+    return high * 0x10000 + low;
+}
+
 
 // Where utf8_valid stops in "ok", then U+00E9, then an overlong '/'
 // (C0 AF): at 4.
@@ -111,6 +119,7 @@ tests :: () {
     for POINTS { expected_sum += it; }
     check(SUM == expected_sum, "read back while compiling");
     check(PAIR == 0x1F600, "a pair combined while compiling");
+    check(SPLIT == 0xD83DDE00, "a code point split while compiling");
     check(UNPAIRED == -1, "and one that isn't a pair");
     check(SIZE == 4 && SURROGATE_SIZE == 0, "sizes while compiling");
     check(FIRST_BAD == 4, "an overlong form found while compiling");

@@ -28,7 +28,7 @@ main :: () {
     // U+1F600 from its UTF-16 pair, D83D DE00, as a JSON escape writes it.
     b: String_Builder;
     builder_init(*b);
-    utf8_append(*b, utf8_surrogate_pair(0xD83D, 0xDE00));
+    utf8_append(*b, utf8_join_surrogates(0xD83D, 0xDE00));
     utf8_append(*b, 0xD800);        // a lone surrogate: appends nothing
     smile := builder_to_string(*b);
     builder_free(*b);
@@ -76,7 +76,8 @@ These are the module's public names, all procedures; everything else is `#scope_
 
 - `utf8_is_scalar :: (code_point: int) -> bool`: whether UTF-8 encodes it: 0 to U+10FFFF, but for the surrogates, U+D800 to U+DFFF.
 - `utf8_is_high_surrogate :: (unit: int) -> bool`, `utf8_is_low_surrogate :: (unit: int) -> bool`: whether a UTF-16 unit is the first of a pair, U+D800 to U+DBFF, or the second, U+DC00 to U+DFFF.
-- `utf8_surrogate_pair :: (high: int, low: int) -> int`: the code point a high surrogate then a low one stand for, U+10000 to U+10FFFF; -1 when they aren't a high and a low one.
+- `utf8_join_surrogates :: (high: int, low: int) -> int`: the code point a high surrogate then a low one stand for, U+10000 to U+10FFFF; -1 when they aren't a high and a low one.
+- `utf8_split_surrogates :: (code_point: int) -> int, int`: the UTF-16 surrogate pair of a code point from U+10000 to U+10FFFF, high then low, as a JSON writer's `\u` escapes write it; -1 and -1 for a code point below U+10000 or a value that isn't a scalar value.
 
 ## How it behaves
 
@@ -93,7 +94,7 @@ Each program in `tests/` is a Rig program that imports `utf8` (the repository's 
 - `read.rig`: `utf8_next` on the first and last code point of each size, and on every kind of sequence it rejects;
 - `valid.rig`: `utf8_valid` and where it stops, `utf8_code_points`, `utf8_bom_size`;
 - `write.rig`: `utf8_size`, `utf8_append` and `utf8_append_array` on the boundary code points and on values UTF-8 doesn't encode;
-- `code_point.rig`: `utf8_is_scalar`, the surrogate tests, and every one of the 2^20 surrogate pairs;
+- `code_point.rig`: `utf8_is_scalar`, the surrogate tests, `utf8_join_surrogates` and `utf8_split_surrogates`, and every one of the 2^20 surrogate pairs, joined, split back, written and read back;
 - `exhaustive.rig`: every code point written and read back; every sequence of one, two and three bytes, and the four-byte ones of every first and second byte, read and checked against RFC 3629's rules written a second way;
 - `compile_time.rig`: utf8 in `#run`s.
 
