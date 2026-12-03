@@ -20,8 +20,8 @@ main :: () {
     while index < text.count {
         code_point, size := utf8_next(text, index);
         if size == 0 { break; }     // a byte that starts no well-formed sequence
-        digits: [8]u8;
-        print("U+{}, size {}\n", format_int(digits, code_point, 16), size);
+        print_code_point(code_point);
+        print(", size {}\n", size);
         index += size;
     }
 
@@ -40,17 +40,26 @@ main :: () {
     valid, at := utf8_valid(cast(string) view);
     print("valid: {}, stops at byte {}\n", valid, at);
 }
+
+// Writes a code point as Unicode does: U+, then 4 hex digits or more, upper case.
+print_code_point :: (code_point: int) {
+    digits: [8]u8;
+    hex := format_int(digits, code_point, 16);
+    print("U+");
+    for hex.count..3 { print("0"); }
+    for hex { print_byte(to_upper(it)); }
+}
 ```
 
 It prints:
 
 ```text
 9 bytes, 5 code points
-U+64, size 1
-U+ed, size 2
-U+61, size 1
-U+20, size 1
-U+1f600, size 4
+U+0064, size 1
+U+00ED, size 2
+U+0061, size 1
+U+0020, size 1
+U+1F600, size 4
 😀 (4 bytes)
 valid: false, stops at byte 2
 ```

@@ -17,8 +17,8 @@ tests :: () {
 
 every_code_point :: () {
     // Each scalar value's sequence, as utf8_append writes it, is
-    // utf8_size's bytes and reads back as itself; each surrogate writes
-    // nothing.
+    // utf8_size's bytes and reads back as itself, by utf8_next and by the
+    // reference decoder below; each surrogate writes nothing.
     wrong := 0;
     first_wrong := -1;
     b: String_Builder;
@@ -33,8 +33,11 @@ every_code_point :: () {
         ok := false;
         if code_point >= 0xD800 && code_point <= 0xDFFF {
             ok = size == 0 && b.count == 0;
-        } else {
-            ok = size == utf8_size(code_point) && size == b.count && read == code_point && read_size == size && expected_size(code_point) == size;
+        } else if b.count > 0 {
+            // reference_next reads a byte, so a scalar value written as
+            // nothing is wrong without it.
+            reference, reference_size := reference_next(view);
+            ok = size == utf8_size(code_point) && size == b.count && read == code_point && read_size == size && reference == code_point && reference_size == size && expected_size(code_point) == size;
         }
         if !ok {
             wrong += 1;

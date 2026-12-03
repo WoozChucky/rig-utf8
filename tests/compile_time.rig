@@ -1,7 +1,6 @@
 // utf8 in a #run, while compiling (spec 7.8): reading, checking and
 // writing run on Rig's interpreter as they do at run time. A #run's result
-// can't hold a resizable array, so each gives back a number, a bool or a
-// string.
+// can't hold a resizable array, so each gives back a number or a string.
 #load "support/check.rig";
 
 main :: () {
@@ -45,13 +44,13 @@ sum_of_points :: (text: string) -> int {
     }
     return sum;
 }
+
 // utf8_split_surrogates's two results as one number, the high surrogate
 // times 0x10000 plus the low one.
 split_of_point :: (code_point: int) -> int {
     high, low := utf8_split_surrogates(code_point);
     return high * 0x10000 + low;
 }
-
 
 // Where utf8_valid stops in "ok", then U+00E9, then an overlong '/'
 // (C0 AF): at 4.
@@ -119,8 +118,8 @@ tests :: () {
     for POINTS { expected_sum += it; }
     check(SUM == expected_sum, "read back while compiling");
     check(PAIR == 0x1F600, "a pair combined while compiling");
-    check(SPLIT == 0xD83DDE00, "a code point split while compiling");
     check(UNPAIRED == -1, "and one that isn't a pair");
+    check(SPLIT == 0xD83DDE00, "a code point split while compiling");
     check(SIZE == 4 && SURROGATE_SIZE == 0, "sizes while compiling");
     check(FIRST_BAD == 4, "an overlong form found while compiling");
     check(BOM == 3, "a byte-order mark while compiling");
