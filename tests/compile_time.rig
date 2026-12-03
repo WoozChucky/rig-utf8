@@ -1,0 +1,134 @@
+// utf8 in a #run, while compiling (spec 7.8): reading, checking and
+// writing run on Rig's interpreter as they do at run time. A #run's result
+// can't hold a resizable array, so each gives back a number or a string.
+#load "support/check.rig";
+
+main :: () {
+    run_tests("compile_time", tests);
+}
+
+POINTS :: int.[0x41, 0xE9, 0x7FF, 0x800, 0x20AC, 0xFFFF, 0x10000, 0x1F600, 0x10FFFF];
+
+TEXT :: #run text_of_points();
+CODE_POINTS :: #run utf8_code_points(TEXT);
+SUM :: #run sum_of_points(TEXT);
+PAIR :: #run utf8_join_surrogates(0xD83D, 0xDE00);
+UNPAIRED :: #run utf8_join_surrogates(0xDE00, 0xD83D);
+SPLIT :: #run split_of_point(0x1F600);
+SIZE :: #run utf8_size(0x10FFFF);
+SURROGATE_SIZE :: #run utf8_size(0xD800);
+FIRST_BAD :: #run first_bad_of_bad_text();
+BOM :: #run bom_of_marked_text();
+LEAKS :: #run leaks_while_compiling();
+
+// POINTS written one after another.
+text_of_points :: () -> string {
+    b: String_Builder;
+    builder_init(*b);
+    for POINTS { utf8_append(*b, it); }
+    text := builder_to_string(*b);
+    builder_free(*b);
+    return text;
+}
+
+// The code points of `text` added up, read with utf8_next; -1 if one isn't
+// well-formed.
+sum_of_points :: (text: string) -> int {
+    sum := 0;
+    index := 0;
+    while index < text.count {
+        code_point, size := utf8_next(text, index);
+        if size == 0 { return -1; }
+        sum += code_point;
+        index += size;
+    }
+    return sum;
+}
+
+// utf8_split_surrogates's two results as one number, the high surrogate
+// times 0x10000 plus the low one.
+split_of_point :: (code_point: int) -> int {
+    high, low := utf8_split_surrogates(code_point);
+    return high * 0x10000 + low;
+}
+
+// Where utf8_valid stops in "ok", then U+00E9, then an overlong '/'
+// (C0 AF): at 4.
+first_bad_of_bad_text :: () -> int {
+    bytes: [..]u8;
+    array_add(*bytes, 111);
+    array_add(*bytes, 107);
+    utf8_append_array(*bytes, 0xE9);
+    array_add(*bytes, 0xC0);
+    array_add(*bytes, 0xAF);
+    text: string;
+    text.data = bytes.data;
+    text.count = bytes.count;
+    valid, bad := utf8_valid(text);
+    array_free(*bytes);
+    if valid { return -1; }
+    return bad;
+}
+
+// utf8_bom_size of U+FEFF, then "{}".
+bom_of_marked_text :: () -> int {
+    b: String_Builder;
+    builder_init(*b);
+    utf8_append(*b, 0xFEFF);
+    append_string(*b, "{}");
+    text := builder_to_string(*b);
+    builder_free(*b);
+    size := utf8_bom_size(text);
+    free(text.data);
+    return size;
+}
+
+// The allocations appending and reading leave behind while compiling:
+// none.
+leaks_while_compiling :: () -> int {
+    debugger: Memory_Debugger;
+    memory_debugger_init(*debugger);
+    output: String_Builder;
+    builder_init(*output, HEAP_ALLOCATOR);
+    debugger.output = *output;
+    inner := context;
+    inner.allocator = memory_debugger_allocator(*debugger);
+    push_context inner {
+        text := text_of_points();
+        sum_of_points(text);
+        free(text.data);
+        bytes: [..]u8;
+        for POINTS { utf8_append_array(*bytes, it); }
+        array_free(*bytes);
+    }
+    left := 0;
+    for 0..debugger.records.capacity - 1 {
+        used, address, record := table_entry(debugger.records, it);
+        if used && !record.freed { left += 1; }
+    }
+    memory_debugger_free(*debugger);
+    builder_free(*output);
+    return left;
+}
+
+tests :: () {
+    check_text(TEXT, raw("A\\xc3\\xa9\\xdf\\xbf\\xe0\\xa0\\x80\\xe2\\x82\\xac\\xef\\xbf\\xbf\\xf0\\x90\\x80\\x80\\xf0\\x9f\\x98\\x80\\xf4\\x8f\\xbf\\xbf"), "written while compiling");
+    check(CODE_POINTS == POINTS.count, "9 code points, counted while compiling");
+    expected_sum := 0;
+    for POINTS { expected_sum += it; }
+    check(SUM == expected_sum, "read back while compiling");
+    check(PAIR == 0x1F600, "a pair combined while compiling");
+    check(UNPAIRED == -1, "and one that isn't a pair");
+    check(SPLIT == 0xD83DDE00, "a code point split while compiling");
+    check(SIZE == 4 && SURROGATE_SIZE == 0, "sizes while compiling");
+    check(FIRST_BAD == 4, "an overlong form found while compiling");
+    check(BOM == 3, "a byte-order mark while compiling");
+    check(LEAKS == 0, "nothing left while compiling");
+
+    // The same, at run time, gives the same.
+    text := text_of_points();
+    check_text(text, TEXT, "the same text at run time");
+    check(sum_of_points(text) == SUM, "the same sum at run time");
+    free(text.data);
+    check(first_bad_of_bad_text() == FIRST_BAD, "the same index at run time");
+}

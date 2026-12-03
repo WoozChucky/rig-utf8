@@ -1,0 +1,66 @@
+// Writing UTF-8: a code point's sequence, appended to a String_Builder or
+// to a resizable array of bytes.
+
+// How many bytes `code_point`'s UTF-8 sequence takes: 1 up to U+007F, 2 up
+// to U+07FF, 3 up to U+FFFF, 4 up to U+10FFFF; 0 for a value that UTF-8
+// doesn't encode (utf8_is_scalar).
+utf8_size :: (code_point: int) -> int {
+    if !utf8_is_scalar(code_point) { return 0; }
+    if code_point < 0x80 { return 1; }
+    if code_point < 0x800 { return 2; }
+    if code_point < 0x10000 { return 3; }
+    return 4;
+}
+
+// Appends `code_point`'s UTF-8 sequence to `builder`, and gives how many
+// bytes it appended, as utf8_size does. A value that UTF-8 doesn't encode,
+// a surrogate or one outside 0 to U+10FFFF, appends nothing and gives 0;
+// the caller chooses what to write in its place.
+utf8_append :: (builder: *String_Builder, code_point: int) -> int {
+    bytes: [4]u8;
+    size := encode(code_point, *bytes);
+    view: string;
+    view.data = bytes.data;
+    view.count = size;
+    if size > 0 { append_string(builder, view); }
+    return size;
+}
+
+// As utf8_append, to a resizable array of bytes: appends `code_point`'s
+// sequence to `array`, from the allocator the array grows from, and gives
+// how many bytes it appended; 0, appending nothing, for a value UTF-8
+// doesn't encode.
+utf8_append_array :: (array: *[..]u8, code_point: int) -> int {
+    bytes: [4]u8;
+    size := encode(code_point, *bytes);
+    for 0..size - 1 { array_add(array, bytes[it]); }
+    return size;
+}
+
+#scope_module
+
+// Writes `code_point`'s sequence at the start of `bytes` and gives its
+// size; writes nothing and gives 0 for a value that isn't a scalar value.
+// The code point's bits are split from the highest: the lead byte's marker
+// (110, 1110 or 11110) holds the top 5, 4 or 3 bits, and each byte after it
+// is 10 and the next 6.
+encode :: (code_point: int, bytes: *[4]u8) -> int {
+    c := code_point;
+    size := utf8_size(c);
+    if size == 1 {
+        bytes.*[0] = cast(u8) c;
+    } else if size == 2 {
+        bytes.*[0] = cast(u8) (0xC0 | (c >> 6));
+        bytes.*[1] = cast(u8) (0x80 | (c & 0x3F));
+    } else if size == 3 {
+        bytes.*[0] = cast(u8) (0xE0 | (c >> 12));
+        bytes.*[1] = cast(u8) (0x80 | ((c >> 6) & 0x3F));
+        bytes.*[2] = cast(u8) (0x80 | (c & 0x3F));
+    } else if size == 4 {
+        bytes.*[0] = cast(u8) (0xF0 | (c >> 18));
+        bytes.*[1] = cast(u8) (0x80 | ((c >> 12) & 0x3F));
+        bytes.*[2] = cast(u8) (0x80 | ((c >> 6) & 0x3F));
+        bytes.*[3] = cast(u8) (0x80 | (c & 0x3F));
+    }
+    return size;
+}

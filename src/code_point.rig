@@ -1,0 +1,53 @@
+// Code points: which values UTF-8 encodes, and UTF-16's surrogates.
+
+// Whether `code_point` is a Unicode scalar value, one UTF-8 encodes: from 0
+// to U+10FFFF, the last code point, but for the surrogates, U+D800 to
+// U+DFFF, which UTF-16 uses in pairs and UTF-8 never encodes (RFC 3629,
+// section 3).
+utf8_is_scalar :: (code_point: int) -> bool {
+    return code_point >= 0 && code_point <= MAX_CODE_POINT && !is_surrogate(code_point);
+}
+
+// Whether `unit` is a high (leading) surrogate, U+D800 to U+DBFF: the first
+// of a UTF-16 pair, as a \u escape of JSON or JavaScript may write it.
+utf8_is_high_surrogate :: (unit: int) -> bool {
+    return unit >= HIGH_FIRST && unit <= HIGH_LAST;
+}
+
+// Whether `unit` is a low (trailing) surrogate, U+DC00 to U+DFFF: the
+// second of a UTF-16 pair.
+utf8_is_low_surrogate :: (unit: int) -> bool {
+    return unit >= LOW_FIRST && unit <= LOW_LAST;
+}
+
+// The code point a high surrogate then a low one stand for, U+10000 to
+// U+10FFFF: utf8_join_surrogates(0xD83D, 0xDE00) is 0x1F600. -1 when
+// `high` isn't a high surrogate or `low` isn't a low one.
+utf8_join_surrogates :: (high: int, low: int) -> int {
+    if !utf8_is_high_surrogate(high) || !utf8_is_low_surrogate(low) { return -1; }
+    return 0x10000 + ((high - HIGH_FIRST) << 10) + (low - LOW_FIRST);
+}
+
+// The high surrogate and the low one that UTF-16 writes `code_point` as,
+// for a code point from U+10000 to U+10FFFF: utf8_split_surrogates(0x1F600)
+// is 0xD83D, 0xDE00. The high one holds the top 10 bits of
+// code_point - 0x10000, the low one the bottom 10. -1 and -1 for a code
+// point below U+10000, which UTF-16 writes as itself, and for a value that
+// isn't a scalar value.
+utf8_split_surrogates :: (code_point: int) -> int, int {
+    if !utf8_is_scalar(code_point) || code_point < 0x10000 { return -1, -1; }
+    bits := code_point - 0x10000;
+    return HIGH_FIRST + (bits >> 10), LOW_FIRST + (bits & 0x3FF);
+}
+
+#scope_module
+
+MAX_CODE_POINT :: 0x10FFFF;
+HIGH_FIRST :: 0xD800;
+HIGH_LAST :: 0xDBFF;
+LOW_FIRST :: 0xDC00;
+LOW_LAST :: 0xDFFF;
+
+is_surrogate :: (code_point: int) -> bool {
+    return code_point >= HIGH_FIRST && code_point <= LOW_LAST;
+}

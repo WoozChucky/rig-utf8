@@ -1,0 +1,19 @@
+// utf8: reading, checking and writing UTF-8 (RFC 3629) for Rig.
+//
+// A program imports it as `#import "utf8";` and sees the names below the
+// #scope_export parts of these files: the utf8_ procedures. README.md
+// lists them and says what each does. Everything else is #scope_module,
+// the module's own.
+//
+// Basic has three UTF-8 procedures of its own, utf8_decode, utf8_count and
+// utf8_encode, and its constants UTF8_REPLACEMENT and UTF8_MAX_BYTES; no
+// name here is one of theirs, so a program can import both and call each
+// by its plain name.
+//
+// Nothing here allocates but utf8_append and utf8_append_array, which grow
+// what they are given, from the allocator it grows from.
+#import "Basic";
+
+#load "src/code_point.rig";
+#load "src/read.rig";
+#load "src/write.rig";
