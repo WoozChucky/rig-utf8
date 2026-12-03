@@ -1,0 +1,74 @@
+// Code points: utf8_is_scalar, the surrogate tests, and
+// utf8_surrogate_pair, for every pair.
+#load "support/check.rig";
+
+main :: () {
+    run_tests("code_point", tests);
+}
+
+tests :: () {
+    scalars();
+    surrogate_halves();
+    pairs();
+    every_pair();
+}
+
+scalars :: () {
+    check(utf8_is_scalar(0), "U+0000 is one");
+    check(utf8_is_scalar(0xD7FF), "U+D7FF is one");
+    check(!utf8_is_scalar(0xD800), "U+D800 isn't");
+    check(!utf8_is_scalar(0xDBFF), "U+DBFF isn't");
+    check(!utf8_is_scalar(0xDC00), "U+DC00 isn't");
+    check(!utf8_is_scalar(0xDFFF), "U+DFFF isn't");
+    check(utf8_is_scalar(0xE000), "U+E000 is one");
+    check(utf8_is_scalar(0xFFFF), "U+FFFF is one");
+    check(utf8_is_scalar(0x10FFFF), "U+10FFFF is one");
+    check(!utf8_is_scalar(0x110000), "U+110000 isn't");
+    check(!utf8_is_scalar(-1), "-1 isn't");
+}
+
+surrogate_halves :: () {
+    check(!utf8_is_high_surrogate(0xD7FF), "U+D7FF isn't high");
+    check(utf8_is_high_surrogate(0xD800), "U+D800 is high");
+    check(utf8_is_high_surrogate(0xDBFF), "U+DBFF is high");
+    check(!utf8_is_high_surrogate(0xDC00), "U+DC00 isn't high");
+    check(!utf8_is_low_surrogate(0xDBFF), "U+DBFF isn't low");
+    check(utf8_is_low_surrogate(0xDC00), "U+DC00 is low");
+    check(utf8_is_low_surrogate(0xDFFF), "U+DFFF is low");
+    check(!utf8_is_low_surrogate(0xE000), "U+E000 isn't low");
+    check(!utf8_is_high_surrogate(-1) && !utf8_is_low_surrogate(-1), "-1 is neither");
+}
+
+pairs :: () {
+    check(utf8_surrogate_pair(0xD800, 0xDC00) == 0x10000, "the first pair, U+10000");
+    check(utf8_surrogate_pair(0xD83D, 0xDE00) == 0x1F600, "D83D DE00, U+1F600");
+    check(utf8_surrogate_pair(0xD834, 0xDD1E) == 0x1D11E, "D834 DD1E, U+1D11E");
+    check(utf8_surrogate_pair(0xDBFF, 0xDFFF) == 0x10FFFF, "the last pair, U+10FFFF");
+    check(utf8_surrogate_pair(0xDE00, 0xD83D) == -1, "low then high");
+    check(utf8_surrogate_pair(0xD83D, 0xD83D) == -1, "two highs");
+    check(utf8_surrogate_pair(0xDE00, 0xDE00) == -1, "two lows");
+    check(utf8_surrogate_pair(0xD83D, 0x41) == -1, "a high, then 'A'");
+    check(utf8_surrogate_pair(0x41, 0xDE00) == -1, "'A', then a low");
+    check(utf8_surrogate_pair(0xD7FF, 0xDC00) == -1, "U+D7FF, then a low");
+    check(utf8_surrogate_pair(0xD800, 0xE000) == -1, "a high, then U+E000");
+}
+
+every_pair :: () {
+    // Each of the 2^20 pairs stands for its own code point past U+FFFF, in
+    // order, as UTF-16 splits it: the high surrogate holds the top 10 bits
+    // of code_point - 0x10000, the low one the bottom 10. Each is
+    // well-formed, and its UTF-8 reads back as itself.
+    wrong := 0;
+    expected := 0x10000;
+    for high: 0xD800..0xDBFF {
+        for low: 0xDC00..0xDFFF {
+            code_point := utf8_surrogate_pair(high, low);
+            if code_point != expected || 0xD800 + ((code_point - 0x10000) >> 10) != high || 0xDC00 + ((code_point - 0x10000) & 0x3FF) != low || !utf8_is_scalar(code_point) {
+                wrong += 1;
+            }
+            expected += 1;
+        }
+    }
+    check(wrong == 0, tprint("every pair: {} wrong", wrong));
+    check(expected == 0x110000, "up to U+10FFFF");
+}

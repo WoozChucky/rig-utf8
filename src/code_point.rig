@@ -1,0 +1,41 @@
+// Code points: which values UTF-8 encodes, and UTF-16's surrogates.
+
+// Whether `code_point` is a Unicode scalar value, one UTF-8 encodes: from 0
+// to U+10FFFF, the last code point, but for the surrogates, U+D800 to
+// U+DFFF, which UTF-16 uses in pairs and UTF-8 never encodes (RFC 3629,
+// section 3).
+utf8_is_scalar :: (code_point: int) -> bool {
+    return code_point >= 0 && code_point <= MAX_CODE_POINT && !is_surrogate(code_point);
+}
+
+// Whether `unit` is a high (leading) surrogate, U+D800 to U+DBFF: the first
+// of a UTF-16 pair, as a \u escape of JSON or JavaScript may write it.
+utf8_is_high_surrogate :: (unit: int) -> bool {
+    return unit >= HIGH_FIRST && unit <= HIGH_LAST;
+}
+
+// Whether `unit` is a low (trailing) surrogate, U+DC00 to U+DFFF: the
+// second of a UTF-16 pair.
+utf8_is_low_surrogate :: (unit: int) -> bool {
+    return unit >= LOW_FIRST && unit <= LOW_LAST;
+}
+
+// The code point a high surrogate then a low one stand for, U+10000 to
+// U+10FFFF: utf8_surrogate_pair(0xD83D, 0xDE00) is 0x1F600. -1 when `high`
+// isn't a high surrogate or `low` isn't a low one.
+utf8_surrogate_pair :: (high: int, low: int) -> int {
+    if !utf8_is_high_surrogate(high) || !utf8_is_low_surrogate(low) { return -1; }
+    return 0x10000 + ((high - HIGH_FIRST) << 10) + (low - LOW_FIRST);
+}
+
+#scope_module
+
+MAX_CODE_POINT :: 0x10FFFF;
+HIGH_FIRST :: 0xD800;
+HIGH_LAST :: 0xDBFF;
+LOW_FIRST :: 0xDC00;
+LOW_LAST :: 0xDFFF;
+
+is_surrogate :: (code_point: int) -> bool {
+    return code_point >= HIGH_FIRST && code_point <= LOW_LAST;
+}

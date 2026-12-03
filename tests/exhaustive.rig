@@ -1,0 +1,179 @@
+// Every code point, written and read back; and every sequence of one, two
+// and three bytes, and the four-byte ones of every first and second byte,
+// read by utf8_next and checked against RFC 3629's rules, written here a
+// second way: by the bit patterns of the bytes, then the code point's
+// range for its size.
+#load "support/check.rig";
+
+main :: () {
+    run_tests("exhaustive", tests);
+}
+
+tests :: () {
+    every_code_point();
+    every_short_sequence();
+    four_byte_sequences();
+}
+
+every_code_point :: () {
+    // Each scalar value's sequence, as utf8_append writes it, is
+    // utf8_size's bytes and reads back as itself; each surrogate writes
+    // nothing.
+    wrong := 0;
+    first_wrong := -1;
+    b: String_Builder;
+    builder_init(*b);
+    for code_point: 0..0x10FFFF {
+        builder_reset(*b);
+        size := utf8_append(*b, code_point);
+        view: string;
+        view.data = b.data;
+        view.count = b.count;
+        read, read_size := utf8_next(view, 0);
+        ok := false;
+        if code_point >= 0xD800 && code_point <= 0xDFFF {
+            ok = size == 0 && b.count == 0;
+        } else {
+            ok = size == utf8_size(code_point) && size == b.count && read == code_point && read_size == size && expected_size(code_point) == size;
+        }
+        if !ok {
+            wrong += 1;
+            if first_wrong < 0 { first_wrong = code_point; }
+        }
+    }
+    builder_free(*b);
+    check(wrong == 0, tprint("every code point: {} wrong, the first U+{}", wrong, hex(first_wrong)));
+}
+
+every_short_sequence :: () {
+    bytes: [4]u8;
+    text: string;
+    text.data = bytes.data;
+
+    // One byte: 00-7F alone.
+    text.count = 1;
+    accepted := 0;
+    wrong := 0;
+    for a: 0..255 {
+        bytes[0] = cast(u8) a;
+        if !agrees(text) { wrong += 1; }
+        code_point, size := utf8_next(text, 0);
+        if size > 0 { accepted += 1; }
+    }
+    check(wrong == 0 && accepted == 128, tprint("one byte: {} wrong, {} accepted", wrong, accepted));
+
+    // Two: U+0080 to U+07FF, 1920 of them.
+    text.count = 2;
+    accepted = 0;
+    wrong = 0;
+    for a: 0..255 {
+        for c: 0..255 {
+            bytes[0] = cast(u8) a;
+            bytes[1] = cast(u8) c;
+            if !agrees(text) { wrong += 1; }
+            code_point, size := utf8_next(text, 0);
+            if size == 2 { accepted += 1; }
+        }
+    }
+    check(wrong == 0 && accepted == 0x800 - 0x80, tprint("two bytes: {} wrong, {} accepted", wrong, accepted));
+
+    // Three: U+0800 to U+FFFF but for the 2048 surrogates, 61440.
+    text.count = 3;
+    accepted = 0;
+    wrong = 0;
+    for a: 0..255 {
+        for c: 0..255 {
+            for d: 0..255 {
+                bytes[0] = cast(u8) a;
+                bytes[1] = cast(u8) c;
+                bytes[2] = cast(u8) d;
+                if !agrees(text) { wrong += 1; }
+                code_point, size := utf8_next(text, 0);
+                if size == 3 { accepted += 1; }
+            }
+        }
+    }
+    check(wrong == 0 && accepted == 0x10000 - 0x800 - 0x800, tprint("three bytes: {} wrong, {} accepted", wrong, accepted));
+}
+
+four_byte_sequences :: () {
+    // Every first and second byte, with third and fourth bytes from each
+    // edge of the continuation range and just outside it.
+    edges := u8.[0x00, 0x7F, 0x80, 0x81, 0x9F, 0xA0, 0xBF, 0xC0, 0xFF];
+    bytes: [4]u8;
+    text: string;
+    text.data = bytes.data;
+    text.count = 4;
+    wrong := 0;
+    for a: 0..255 {
+        for c: 0..255 {
+            for d: edges {
+                for e: edges {
+                    bytes[0] = cast(u8) a;
+                    bytes[1] = cast(u8) c;
+                    bytes[2] = d;
+                    bytes[3] = e;
+                    if !agrees(text) { wrong += 1; }
+                }
+            }
+        }
+    }
+    check(wrong == 0, tprint("four bytes: {} wrong", wrong));
+}
+
+// The disagreements printed so far: the first 20 are.
+reported := 0;
+
+// Whether utf8_next reads the start of `text` as the rules below do.
+agrees :: (text: string) -> bool {
+    expected, expected_size := reference_next(text);
+    code_point, size := utf8_next(text, 0);
+    if code_point == expected && size == expected_size { return true; }
+    if reported < 20 {
+        reported += 1;
+        print("utf8_next of {} bytes from 0x{}: U+{} in {}, not U+{} in {}\n", text.count, hex(cast(int) text[0]), hex(code_point), size, hex(expected), expected_size);
+    }
+    return false;
+}
+
+// RFC 3629's decoding, as its section 3 writes it: the lead byte's high
+// bits say the size, 0xxxxxxx, 110xxxxx, 1110xxxx or 11110xxx; each byte
+// after it is 10xxxxxx; the x bits, in order, are the code point, which
+// must take that size (no overlong form), be at most U+10FFFF and not be
+// a surrogate.
+reference_next :: (text: string) -> int, int {
+    first := cast(int) text[0];
+    size := 0;
+    code_point := 0;
+    if (first & 0x80) == 0 {
+        return first, 1;
+    } else if (first & 0xE0) == 0xC0 {
+        size = 2;
+        code_point = first & 0x1F;
+    } else if (first & 0xF0) == 0xE0 {
+        size = 3;
+        code_point = first & 0x0F;
+    } else if (first & 0xF8) == 0xF0 {
+        size = 4;
+        code_point = first & 0x07;
+    } else {
+        return -1, 0;
+    }
+    if text.count < size { return -1, 0; }
+    for 1..size - 1 {
+        byte := cast(int) text[it];
+        if (byte & 0xC0) != 0x80 { return -1, 0; }
+        code_point = (code_point << 6) | (byte & 0x3F);
+    }
+    if expected_size(code_point) != size { return -1, 0; }
+    if code_point > 0x10FFFF || (code_point >= 0xD800 && code_point <= 0xDFFF) { return -1, 0; }
+    return code_point, size;
+}
+
+// RFC 3629's table: the bytes a code point takes.
+expected_size :: (code_point: int) -> int {
+    if code_point <= 0x7F { return 1; }
+    if code_point <= 0x7FF { return 2; }
+    if code_point <= 0xFFFF { return 3; }
+    return 4;
+}

@@ -1,0 +1,100 @@
+// Reading UTF-8: a sequence at a time, or a whole text.
+
+// The code point whose UTF-8 sequence starts at byte `index` of `text`, and
+// how many bytes the sequence takes, 1 to 4. A byte that doesn't start a
+// well-formed sequence gives -1 and 0: a continuation byte (80-BF) with no
+// lead before it, C0, C1 and F5-FF, which start nothing; a sequence cut
+// short, by the text's end or by a byte that isn't a continuation; an
+// overlong form, a code point written in more bytes than it takes; a
+// surrogate, U+D800 to U+DFFF; and a code point past U+10FFFF. So does an
+// index outside `text`, which reads nothing. A loop that moves on by the
+// size has to choose what to do at a size of 0: stop, as utf8_valid does,
+// or step over the byte.
+//
+// The well-formed sequences are RFC 3629's (section 4): a byte 00-7F
+// alone; C2-DF, then a continuation byte; E0-EF, then two; F0-F4, then
+// three. The second byte of four lead bytes is narrower, which rules the
+// overlong forms, the surrogates and what is past U+10FFFF out: E0 is
+// followed by A0-BF (80-9F would be an overlong form of a code point below
+// U+0800), ED by 80-9F (A0-BF would be a surrogate), F0 by 90-BF (80-8F
+// would be an overlong form of one below U+10000) and F4 by 80-8F (90-BF
+// would be past U+10FFFF). C0 and C1 could only start an overlong form of
+// a code point below U+0080.
+utf8_next :: (text: string, index: int) -> int, int {
+    if index < 0 || index >= text.count { return -1, 0; }
+    first := text[index];
+    if first < 0x80 { return cast(int) first, 1; }
+
+    // The lead byte says how many bytes the sequence takes, and holds the
+    // code point's highest bits; each continuation byte adds 6. low and
+    // high are the second byte's range.
+    size := 0;
+    code_point := 0;
+    low : u8 = 0x80;
+    high : u8 = 0xBF;
+    if first >= 0xC2 && first <= 0xDF {
+        size = 2;
+        code_point = cast(int) (first & 0x1F);
+    } else if first >= 0xE0 && first <= 0xEF {
+        size = 3;
+        code_point = cast(int) (first & 0x0F);
+        if first == 0xE0 { low = 0xA0; }
+        if first == 0xED { high = 0x9F; }
+    } else if first >= 0xF0 && first <= 0xF4 {
+        size = 4;
+        code_point = cast(int) (first & 0x07);
+        if first == 0xF0 { low = 0x90; }
+        if first == 0xF4 { high = 0x8F; }
+    } else {
+        return -1, 0;
+    }
+
+    // index is within text, so text.count - index is at least 1. The size
+    // is checked before any byte after the first is read, so nothing past
+    // the end is.
+    if size > text.count - index { return -1, 0; }
+    for i: 1..size - 1 {
+        byte := text[index + i];
+        if byte < low || byte > high { return -1, 0; }
+        code_point = (code_point << 6) | cast(int) (byte & 0x3F);
+        low = 0x80;
+        high = 0xBF;
+    }
+    return code_point, size;
+}
+
+// Whether all of `text` is well-formed UTF-8, and the index of its first
+// byte that doesn't start a well-formed sequence, as utf8_next reads it;
+// text.count when there is none. The bytes before that index are always
+// well-formed. "" is well-formed.
+utf8_valid :: (text: string) -> bool, int {
+    index := 0;
+    while index < text.count {
+        code_point, size := utf8_next(text, index);
+        if size == 0 { return false, index; }
+        index += size;
+    }
+    return true, text.count;
+}
+
+// How many code points `text` holds, when all of it is well-formed UTF-8;
+// -1 when it isn't (utf8_valid says where). "" holds 0.
+utf8_code_points :: (text: string) -> int {
+    count := 0;
+    index := 0;
+    while index < text.count {
+        code_point, size := utf8_next(text, index);
+        if size == 0 { return -1; }
+        index += size;
+        count += 1;
+    }
+    return count;
+}
+
+// How many bytes of UTF-8's byte-order mark, EF BB BF (U+FEFF), `text`
+// starts with: 3, or 0 when it doesn't start with all three. A reader that
+// skips the mark goes on from there.
+utf8_bom_size :: (text: string) -> int {
+    if text.count >= 3 && text[0] == 0xEF && text[1] == 0xBB && text[2] == 0xBF { return 3; }
+    return 0;
+}
