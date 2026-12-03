@@ -2,7 +2,7 @@
 
 UTF-8 for [Rig](https://github.com/WoozChucky/rig): it reads a text a code point at a time, checks that a text is well-formed and says where it isn't, and writes code points, from UTF-16's surrogate pairs too, as RFC 3629 has them. It is one Rig module, `utf8`, written in Rig over Basic, which it imports and nothing else. [rig-json](https://github.com/WoozChucky/rig-json) reads and writes its strings with it.
 
-It needs **Rig 0.6.0**, which brings module scopes and libraries. Until 0.6.0 is released, it needs Rig built from `main`, at commit `cd277c6c` or later.
+It needs **Rig 0.6.0**, which brings module scopes and libraries. Until 0.6.0 is released, it needs Rig built from `main`: at commit `cb463b7d` or later to `rig get` it, the first that fetches over HTTPS; `cd277c6c` or later to copy it into `modules/`.
 
 ## Using it
 
