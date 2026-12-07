@@ -1,8 +1,8 @@
 # rig-utf8
 
-UTF-8 for [Rig](https://github.com/WoozChucky/rig): it reads a text a code point at a time, checks that a text is well-formed and says where it isn't, and writes code points, from UTF-16's surrogate pairs too, as RFC 3629 has them. It is one Rig module, `utf8`, written in Rig over Basic, which it imports and nothing else. [rig-json](https://github.com/WoozChucky/rig-json) reads and writes its strings with it.
+UTF-8 for [Rig](https://github.com/WoozChucky/rig): it reads a text a code point at a time, checks that a text is well-formed and says where it isn't, and writes code points, from UTF-16's surrogate pairs too, as RFC 3629 has them. It is one Rig module, `utf8`, written in Rig over Basic, which it imports, with Testing for its own tests, and nothing else. [rig-json](https://github.com/WoozChucky/rig-json) reads and writes its strings with it.
 
-It needs **Rig 0.6.0**, which brings module scopes and libraries. Until 0.6.0 is released, it needs Rig built from `main`: at commit `cb463b7d` or later to `rig get` it, the first that fetches over HTTPS; `cd277c6c` or later to copy it into `modules/`.
+It needs **Rig 0.6.0**, which brings module scopes, libraries, and `#test` with the Testing module, which its unit tests are written with. Until 0.6.0 is released, it needs Rig built from `main`, at commit `e22bb2ec` or later, the first with `#test`.
 
 ## Using it
 
@@ -98,7 +98,18 @@ These are the module's public names, all procedures; everything else is `#scope_
 
 ## Testing
 
-Each program in `tests/` is a Rig program that imports `utf8` (the repository's `rig.lock` says `module utf8`, so the tests find the module at the root), runs its checks with Basic's memory debugger as the context's allocator, prints each failure and a line of counts, and exits with status 1 when a check fails or memory isn't freed.
+The module has two kinds of tests.
+
+**Unit tests** are the `#test` procedures of `src/tests.rig`, part of the module, so they reach what is `#scope_module` too (`encode`, `is_surrogate`, the constants). They cover each procedure on its boundary code points and on each kind of sequence it rejects, with Testing's checks and under its memory debugger. `rig build` checks them and leaves them out of a program; `rig test` runs them, from the repository's root:
+
+```sh
+rig test .                        # all of them
+rig test . next                   # those whose name contains "next"
+```
+
+It builds `.build/utf8-test`, runs it, and prints a line a test, `utf8.test_size ... PASS (12 checks)`, a failure's place under its test, and the counts; its exit status is 1 when a test fails.
+
+**Test programs** check the module from outside, as a program that imports it sees it, and hold what is too long for a unit test. Each program in `tests/` is a Rig program that imports `utf8` (the repository's `rig.lock` says `module utf8`, so the tests find the module at the root), runs its checks with Basic's memory debugger as the context's allocator, prints each failure and a line of counts, and exits with status 1 when a check fails or memory isn't freed.
 
 - `read.rig`: `utf8_next` on the first and last code point of each size, and on every kind of sequence it rejects;
 - `valid.rig`: `utf8_valid` and where it stops, `utf8_code_points`, `utf8_bom_size`;
@@ -107,7 +118,7 @@ Each program in `tests/` is a Rig program that imports `utf8` (the repository's 
 - `exhaustive.rig`: every code point written and read back; every sequence of one, two and three bytes, and the four-byte ones of every first and second byte, read and checked against RFC 3629's rules written a second way;
 - `compile_time.rig`: utf8 in `#run`s.
 
-To build and run them all, from anywhere:
+To run the unit tests, then build and run every test program, from anywhere:
 
 ```sh
 tests/run.sh                      # Linux; RIG=path/to/rig tests/run.sh for another rig
@@ -117,11 +128,11 @@ tests/run.sh                      # Linux; RIG=path/to/rig tests/run.sh for anot
 pwsh tests/run.ps1                # Windows; -Rig path\to\rig.exe for another rig
 ```
 
-They are built into `build/tests/`, from the repository's root.
+The test programs are built into `build/tests/`, from the repository's root.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs the tests on Linux only, to keep the Actions minutes down; Windows is tested locally, with `tests/run.ps1`, before each push. Until Rig 0.6.0 is released, CI builds Rig from its repository at the commit `RIG_COMMIT` names (with Rig's own `scripts/get_llvm.sh` and `build.sh release`), caching LLVM and the built compiler. Once a release is out, the steps from "Check Rig out" to "Build Rig" can be replaced by a download of the release's archive, `rig-linux-x64.tar.gz`, and its unpacking, with `RIG` naming the `rig` it holds.
+`.github/workflows/ci.yml` runs the tests, `tests/run.sh`, on Linux only, to keep the Actions minutes down; Windows is tested locally, with `tests/run.ps1`, before each push. Until Rig 0.6.0 is released, CI builds Rig from its repository at the commit `RIG_COMMIT` names (with Rig's own `scripts/get_llvm.sh` and `build.sh release`), caching LLVM and the built compiler. Once a release is out, the steps from "Check Rig out" to "Build Rig" can be replaced by a download of the release's archive, `rig-linux-x64.tar.gz`, and its unpacking, with `RIG` naming the `rig` it holds.
 
 ## Licence
 

@@ -1,0 +1,450 @@
+// utf8's unit tests: the #test procedures that `rig test .` runs from the
+// repository's root, each named utf8.NAME in its report, and that
+// `rig build` checks and leaves out of every program (spec 7.14). They are
+// the module's own, so they reach what is #scope_module too: encode,
+// is_surrogate and the constants. Each runs under Testing's memory
+// debugger, so one that leaves an allocation behind fails.
+//
+// The programs in tests/ check the module from outside, as a program that
+// imports it sees it, and hold what is too long for here: every code
+// point, every sequence, and utf8 in a #run.
+
+#scope_module
+
+// ---------------------------------------------------------------------------
+// What the tests share.
+
+// A text of one to four bytes, in the temporary storage, for sequences that
+// a string literal, which is well-formed UTF-8, can't hold. A byte left out
+// is -1, and so are those after it.
+bytes_text :: (a: int, b: int = -1, c: int = -1, d: int = -1) -> string {
+    data := cast(*u8) talloc(4);
+    data[0] = cast(u8) a;
+    count := 1;
+    if b >= 0 {
+        data[count] = cast(u8) b;
+        count += 1;
+    }
+    if c >= 0 {
+        data[count] = cast(u8) c;
+        count += 1;
+    }
+    if d >= 0 {
+        data[count] = cast(u8) d;
+        count += 1;
+    }
+    text: string;
+    text.data = data;
+    text.count = count;
+    return text;
+}
+
+// Expects utf8_next to read `code_point`, in `size` bytes, at byte `index`
+// of `text`.
+expect_next :: (t: *Test_State, text: string, index: int, code_point: int, size: int, loc: Source_Code_Location = #caller_location) {
+    got, got_size := utf8_next(text, index);
+    expect_equal(t, got, code_point, loc);
+    expect_equal(t, got_size, size, loc);
+}
+
+// Expects `text` to start with no well-formed sequence: utf8_next gives -1
+// and 0 at its first byte, utf8_valid stops there, and utf8_code_points
+// gives -1.
+expect_rejected :: (t: *Test_State, text: string, loc: Source_Code_Location = #caller_location) {
+    expect_next(t, text, 0, -1, 0, loc);
+    valid, bad := utf8_valid(text);
+    expect(t, !valid, "utf8_valid says it is well-formed", loc);
+    expect_equal(t, bad, 0, loc);
+    expect_equal(t, utf8_code_points(text), -1, loc);
+}
+
+// Expects utf8_valid to stop at byte `at` of `text`.
+expect_stops_at :: (t: *Test_State, text: string, at: int, loc: Source_Code_Location = #caller_location) {
+    valid, bad := utf8_valid(text);
+    expect(t, !valid, "utf8_valid says it is well-formed", loc);
+    expect_equal(t, bad, at, loc);
+}
+
+// Expects utf8_split_surrogates to give `high` and `low` for `code_point`.
+expect_split :: (t: *Test_State, code_point: int, high: int, low: int, loc: Source_Code_Location = #caller_location) {
+    got_high, got_low := utf8_split_surrogates(code_point);
+    expect_equal(t, got_high, high, loc);
+    expect_equal(t, got_low, low, loc);
+}
+
+// Expects encode to write `code_point` as the `size` bytes given, and to
+// leave the bytes after them as they were, zero.
+expect_encoded :: (t: *Test_State, code_point: int, size: int, b0: int, b1: int = 0, b2: int = 0, b3: int = 0, loc: Source_Code_Location = #caller_location) {
+    bytes: [4]u8;
+    expect_equal(t, encode(code_point, *bytes), size, loc);
+    expect_equal(t, cast(int) bytes[0], b0, loc);
+    expect_equal(t, cast(int) bytes[1], b1, loc);
+    expect_equal(t, cast(int) bytes[2], b2, loc);
+    expect_equal(t, cast(int) bytes[3], b3, loc);
+}
+
+// Expects utf8_append to write `code_point` as `expected`, and to give its
+// size.
+expect_appended :: (t: *Test_State, code_point: int, expected: string, loc: Source_Code_Location = #caller_location) {
+    b: String_Builder;
+    builder_init(*b);
+    expect_equal(t, utf8_append(*b, code_point), expected.count, loc);
+    text := builder_to_string(*b);
+    builder_free(*b);
+    expect_equal(t, text, expected, loc);
+    free(text.data);
+}
+
+// ---------------------------------------------------------------------------
+// Code points (code_point.rig).
+
+test_constants :: (t: *Test_State) #test {
+    expect_equal(t, MAX_CODE_POINT, 0x10FFFF);
+    expect_equal(t, HIGH_FIRST, 0xD800);
+    expect_equal(t, HIGH_LAST + 1, LOW_FIRST);
+    expect_equal(t, LOW_LAST, 0xDFFF);
+    // 1024 high surrogates and 1024 low ones: 2^20 pairs, the code points
+    // from U+10000 to U+10FFFF.
+    expect_equal(t, (HIGH_LAST - HIGH_FIRST + 1) * (LOW_LAST - LOW_FIRST + 1), MAX_CODE_POINT - 0xFFFF);
+}
+
+test_is_surrogate :: (t: *Test_State) #test {
+    expect(t, !is_surrogate(0xD7FF), "U+D7FF isn't one");
+    expect(t, is_surrogate(0xD800), "U+D800 is one");
+    expect(t, is_surrogate(0xDBFF), "U+DBFF is one");
+    expect(t, is_surrogate(0xDC00), "U+DC00 is one");
+    expect(t, is_surrogate(0xDFFF), "U+DFFF is one");
+    expect(t, !is_surrogate(0xE000), "U+E000 isn't one");
+    expect(t, !is_surrogate(-1), "-1 isn't one");
+    // Each is high or low, never both.
+    for unit: HIGH_FIRST..LOW_LAST {
+        if utf8_is_high_surrogate(unit) == utf8_is_low_surrogate(unit) {
+            fail(t, tprint("{} is high and low, or neither", unit));
+            return;
+        }
+    }
+}
+
+test_is_scalar :: (t: *Test_State) #test {
+    expect(t, utf8_is_scalar(0), "U+0000 is one");
+    expect(t, utf8_is_scalar(0xD7FF), "U+D7FF is one");
+    expect(t, !utf8_is_scalar(0xD800), "U+D800 isn't");
+    expect(t, !utf8_is_scalar(0xDFFF), "U+DFFF isn't");
+    expect(t, utf8_is_scalar(0xE000), "U+E000 is one");
+    expect(t, utf8_is_scalar(0x10FFFF), "U+10FFFF is one");
+    expect(t, !utf8_is_scalar(0x110000), "U+110000 isn't");
+    expect(t, !utf8_is_scalar(-1), "-1 isn't");
+}
+
+test_surrogate_halves :: (t: *Test_State) #test {
+    expect(t, !utf8_is_high_surrogate(0xD7FF), "U+D7FF isn't high");
+    expect(t, utf8_is_high_surrogate(0xD800), "U+D800 is high");
+    expect(t, utf8_is_high_surrogate(0xDBFF), "U+DBFF is high");
+    expect(t, !utf8_is_high_surrogate(0xDC00), "U+DC00 isn't high");
+    expect(t, !utf8_is_low_surrogate(0xDBFF), "U+DBFF isn't low");
+    expect(t, utf8_is_low_surrogate(0xDC00), "U+DC00 is low");
+    expect(t, utf8_is_low_surrogate(0xDFFF), "U+DFFF is low");
+    expect(t, !utf8_is_low_surrogate(0xE000), "U+E000 isn't low");
+}
+
+test_join_surrogates :: (t: *Test_State) #test {
+    expect_equal(t, utf8_join_surrogates(0xD800, 0xDC00), 0x10000);
+    expect_equal(t, utf8_join_surrogates(0xD83D, 0xDE00), 0x1F600);
+    expect_equal(t, utf8_join_surrogates(0xDBFF, 0xDFFF), 0x10FFFF);
+    // Low then high, two of a kind, and a unit that is no surrogate.
+    expect_equal(t, utf8_join_surrogates(0xDE00, 0xD83D), -1);
+    expect_equal(t, utf8_join_surrogates(0xD83D, 0xD83D), -1);
+    expect_equal(t, utf8_join_surrogates(0xDE00, 0xDE00), -1);
+    expect_equal(t, utf8_join_surrogates(0xD83D, 0x41), -1);
+    expect_equal(t, utf8_join_surrogates(0x41, 0xDE00), -1);
+}
+
+test_split_surrogates :: (t: *Test_State) #test {
+    expect_split(t, 0x10000, 0xD800, 0xDC00);
+    expect_split(t, 0x1F600, 0xD83D, 0xDE00);
+    expect_split(t, 0x10FFFF, 0xDBFF, 0xDFFF);
+    // Below U+10000, a surrogate, and outside the code points.
+    expect_split(t, 0xFFFF, -1, -1);
+    expect_split(t, 0x41, -1, -1);
+    expect_split(t, 0xD83D, -1, -1);
+    expect_split(t, 0x110000, -1, -1);
+    expect_split(t, -1, -1, -1);
+}
+
+test_split_then_join :: (t: *Test_State) #test {
+    // The first code point of each plane past the first, and the last.
+    for plane: 1..16 {
+        first := plane * 0x10000;
+        high, low := utf8_split_surrogates(first);
+        expect_equal(t, utf8_join_surrogates(high, low), first);
+        last_high, last_low := utf8_split_surrogates(first + 0xFFFF);
+        expect_equal(t, utf8_join_surrogates(last_high, last_low), first + 0xFFFF);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Reading (read.rig).
+
+test_next_each_size :: (t: *Test_State) #test {
+    // The first and last code point of each size.
+    expect_next(t, bytes_text(0x00), 0, 0x0, 1);
+    expect_next(t, bytes_text(0x7F), 0, 0x7F, 1);
+    expect_next(t, bytes_text(0xC2, 0x80), 0, 0x80, 2);
+    expect_next(t, bytes_text(0xDF, 0xBF), 0, 0x7FF, 2);
+    expect_next(t, bytes_text(0xE0, 0xA0, 0x80), 0, 0x800, 3);
+    expect_next(t, bytes_text(0xEF, 0xBF, 0xBF), 0, 0xFFFF, 3);
+    expect_next(t, bytes_text(0xF0, 0x90, 0x80, 0x80), 0, 0x10000, 4);
+    expect_next(t, bytes_text(0xF4, 0x8F, 0xBF, 0xBF), 0, 0x10FFFF, 4);
+    // Either side of the surrogates.
+    expect_next(t, bytes_text(0xED, 0x9F, 0xBF), 0, 0xD7FF, 3);
+    expect_next(t, bytes_text(0xEE, 0x80, 0x80), 0, 0xE000, 3);
+}
+
+test_next_within_a_text :: (t: *Test_State) #test {
+    // 1, 2, 3, 4 and 1 bytes: each read where it starts.
+    text := "aé€😀z";
+    expect_equal(t, text.count, 11);
+    expect_next(t, text, 0, 0x61, 1);
+    expect_next(t, text, 1, 0xE9, 2);
+    expect_next(t, text, 3, 0x20AC, 3);
+    expect_next(t, text, 6, 0x1F600, 4);
+    expect_next(t, text, 10, 0x7A, 1);
+    // A byte inside a sequence is a continuation byte, which starts none.
+    expect_next(t, text, 2, -1, 0);
+    expect_next(t, text, 5, -1, 0);
+    expect_next(t, text, 9, -1, 0);
+}
+
+test_next_outside_the_text :: (t: *Test_State) #test {
+    expect_next(t, "abc", -1, -1, 0);
+    expect_next(t, "abc", 3, -1, 0);
+    expect_next(t, "abc", 100, -1, 0);
+    expect_next(t, "", 0, -1, 0);
+    zeroed: string;
+    expect_next(t, zeroed, 0, -1, 0);
+}
+
+test_next_rejects_stray_bytes :: (t: *Test_State) #test {
+    // A continuation byte where a sequence would start, and the bytes that
+    // start nothing.
+    expect_rejected(t, bytes_text(0x80));
+    expect_rejected(t, bytes_text(0xBF));
+    expect_rejected(t, bytes_text(0xC0, 0x80));
+    expect_rejected(t, bytes_text(0xC1, 0xBF));
+    expect_rejected(t, bytes_text(0xF5, 0x80, 0x80, 0x80));
+    expect_rejected(t, bytes_text(0xF8, 0x88, 0x80, 0x80));
+    expect_rejected(t, bytes_text(0xFF));
+}
+
+test_next_rejects_overlong_forms :: (t: *Test_State) #test {
+    expect_rejected(t, bytes_text(0xC0, 0xAF));                 // '/' in 2 bytes
+    expect_rejected(t, bytes_text(0xE0, 0x80, 0xAF));           // '/' in 3 bytes
+    expect_rejected(t, bytes_text(0xE0, 0x9F, 0xBF));           // U+07FF in 3 bytes
+    expect_rejected(t, bytes_text(0xF0, 0x80, 0x80, 0xAF));     // '/' in 4 bytes
+    expect_rejected(t, bytes_text(0xF0, 0x8F, 0xBF, 0xBF));     // U+FFFF in 4 bytes
+}
+
+test_next_rejects_surrogates :: (t: *Test_State) #test {
+    expect_rejected(t, bytes_text(0xED, 0xA0, 0x80));           // U+D800
+    expect_rejected(t, bytes_text(0xED, 0xAF, 0xBF));           // U+DBFF
+    expect_rejected(t, bytes_text(0xED, 0xB0, 0x80));           // U+DC00
+    expect_rejected(t, bytes_text(0xED, 0xBF, 0xBF));           // U+DFFF
+}
+
+test_next_rejects_past_the_last :: (t: *Test_State) #test {
+    expect_rejected(t, bytes_text(0xF4, 0x90, 0x80, 0x80));     // U+110000
+    expect_rejected(t, bytes_text(0xF4, 0xBF, 0xBF, 0xBF));     // U+13FFFF
+    expect_rejected(t, bytes_text(0xF7, 0xBF, 0xBF, 0xBF));     // U+1FFFFF
+}
+
+test_next_rejects_cut_short :: (t: *Test_State) #test {
+    // The text ends before the sequence does.
+    expect_rejected(t, bytes_text(0xC3));
+    expect_rejected(t, bytes_text(0xE2));
+    expect_rejected(t, bytes_text(0xE2, 0x82));
+    expect_rejected(t, bytes_text(0xF0));
+    expect_rejected(t, bytes_text(0xF0, 0x9F));
+    expect_rejected(t, bytes_text(0xF0, 0x9F, 0x98));
+    // The text ends where its count says, whatever follows in memory.
+    whole := bytes_text(0xF0, 0x9F, 0x98, 0x80);
+    expect_next(t, whole, 0, 0x1F600, 4);
+    for 1..3 { expect_rejected(t, slice(whole, 0, it)); }
+}
+
+test_next_rejects_bad_continuations :: (t: *Test_State) #test {
+    // A byte that isn't 80-BF after the lead, in each place.
+    expect_rejected(t, bytes_text(0xC3, 0x41));
+    expect_rejected(t, bytes_text(0xC3, 0xC3));
+    expect_rejected(t, bytes_text(0xE2, 0x41, 0xAC));
+    expect_rejected(t, bytes_text(0xE2, 0x82, 0x41));
+    expect_rejected(t, bytes_text(0xE2, 0x82, 0xC0));
+    expect_rejected(t, bytes_text(0xF0, 0x41, 0x98, 0x80));
+    expect_rejected(t, bytes_text(0xF0, 0x9F, 0x7F, 0x80));
+    expect_rejected(t, bytes_text(0xF0, 0x9F, 0x98, 0xFF));
+}
+
+test_valid :: (t: *Test_State) #test {
+    valid, end := utf8_valid("");
+    expect(t, valid, "\"\" is well-formed");
+    expect_equal(t, end, 0);
+    ascii_valid, ascii_end := utf8_valid("plain ASCII\n");
+    expect(t, ascii_valid, "ASCII is well-formed");
+    expect_equal(t, ascii_end, 12);
+    text := "café €5 😀";
+    text_valid, text_end := utf8_valid(text);
+    expect(t, text_valid, "a text of every size is well-formed");
+    expect_equal(t, text_end, text.count);
+    zeroed: string;
+    zeroed_valid, zeroed_end := utf8_valid(zeroed);
+    expect(t, zeroed_valid, "the zeroed string is well-formed");
+    expect_equal(t, zeroed_end, 0);
+}
+
+test_valid_stops_at_the_first_bad_byte :: (t: *Test_State) #test {
+    b: String_Builder;
+    builder_init(*b);
+    defer builder_free(*b);
+
+    // "ab", U+00E9, then FF, and more after it: it stops at 4, and the
+    // bytes before 4 are well-formed.
+    append_string(*b, "abé");
+    append_string(*b, bytes_text(0xFF));
+    append_string(*b, "cd");
+    append_string(*b, bytes_text(0x80));
+    text := builder_to_string(*b);
+    expect_equal(t, text.count, 8);
+    expect_stops_at(t, text, 4);
+    expect_equal(t, utf8_code_points(text), -1);
+    before_valid, before_end := utf8_valid(slice(text, 0, 4));
+    expect(t, before_valid, "the bytes before it are well-formed");
+    expect_equal(t, before_end, 4);
+    free(text.data);
+
+    // A sequence cut short by the text's end stops at its lead byte.
+    builder_reset(*b);
+    append_string(*b, "€");
+    append_string(*b, bytes_text(0xF0, 0x9F, 0x98));
+    cut := builder_to_string(*b);
+    expect_stops_at(t, cut, 3);
+    free(cut.data);
+}
+
+test_code_points :: (t: *Test_State) #test {
+    expect_equal(t, utf8_code_points(""), 0);
+    expect_equal(t, utf8_code_points("abc"), 3);
+    expect_equal(t, utf8_code_points("é"), 1);
+    expect_equal(t, utf8_code_points("aé€😀z"), 5);
+    expect_equal(t, utf8_code_points(bytes_text(0xEF, 0xBB, 0xBF)), 1);
+    expect_equal(t, utf8_code_points(bytes_text(0x61, 0xFF)), -1);
+    expect_equal(t, utf8_code_points(bytes_text(0xE2, 0x82)), -1);
+}
+
+test_bom_size :: (t: *Test_State) #test {
+    expect_equal(t, utf8_bom_size(bytes_text(0xEF, 0xBB, 0xBF)), 3);
+    expect_equal(t, utf8_bom_size(bytes_text(0xEF, 0xBB, 0xBF, 0x7B)), 3);
+    expect_equal(t, utf8_bom_size(""), 0);
+    expect_equal(t, utf8_bom_size("{}"), 0);
+    expect_equal(t, utf8_bom_size(bytes_text(0xEF, 0xBB)), 0);
+    expect_equal(t, utf8_bom_size(bytes_text(0xEF, 0xBB, 0xBE)), 0);
+    expect_equal(t, utf8_bom_size(bytes_text(0x61, 0xEF, 0xBB, 0xBF)), 0);
+    // A view cut short of the mark's last byte, which is there in memory.
+    expect_equal(t, utf8_bom_size(slice(bytes_text(0xEF, 0xBB, 0xBF), 0, 2)), 0);
+}
+
+// ---------------------------------------------------------------------------
+// Writing (write.rig).
+
+test_size :: (t: *Test_State) #test {
+    expect_equal(t, utf8_size(0), 1);
+    expect_equal(t, utf8_size(0x7F), 1);
+    expect_equal(t, utf8_size(0x80), 2);
+    expect_equal(t, utf8_size(0x7FF), 2);
+    expect_equal(t, utf8_size(0x800), 3);
+    expect_equal(t, utf8_size(0xFFFF), 3);
+    expect_equal(t, utf8_size(0x10000), 4);
+    expect_equal(t, utf8_size(0x10FFFF), 4);
+    expect_equal(t, utf8_size(-1), 0);
+    expect_equal(t, utf8_size(0xD800), 0);
+    expect_equal(t, utf8_size(0xDFFF), 0);
+    expect_equal(t, utf8_size(0x110000), 0);
+}
+
+test_encode :: (t: *Test_State) #test {
+    expect_encoded(t, 0x41, 1, 0x41);
+    expect_encoded(t, 0x7F, 1, 0x7F);
+    expect_encoded(t, 0x80, 2, 0xC2, 0x80);
+    expect_encoded(t, 0xE9, 2, 0xC3, 0xA9);
+    expect_encoded(t, 0x7FF, 2, 0xDF, 0xBF);
+    expect_encoded(t, 0x800, 3, 0xE0, 0xA0, 0x80);
+    expect_encoded(t, 0x20AC, 3, 0xE2, 0x82, 0xAC);
+    expect_encoded(t, 0xFFFF, 3, 0xEF, 0xBF, 0xBF);
+    expect_encoded(t, 0x10000, 4, 0xF0, 0x90, 0x80, 0x80);
+    expect_encoded(t, 0x1F600, 4, 0xF0, 0x9F, 0x98, 0x80);
+    expect_encoded(t, 0x10FFFF, 4, 0xF4, 0x8F, 0xBF, 0xBF);
+}
+
+test_encode_writes_nothing_for_what_utf8_does_not_encode :: (t: *Test_State) #test {
+    expect_encoded(t, -1, 0, 0);
+    expect_encoded(t, 0xD800, 0, 0);
+    expect_encoded(t, 0xDFFF, 0, 0);
+    expect_encoded(t, 0x110000, 0, 0);
+    expect_encoded(t, 0x7FFFFFFFFFFFFFFF, 0, 0);
+}
+
+test_append :: (t: *Test_State) #test {
+    expect_appended(t, 0x41, "A");
+    expect_appended(t, 0xE9, "é");
+    expect_appended(t, 0x20AC, "€");
+    expect_appended(t, 0x1F600, "😀");
+    expect_appended(t, 0x0, bytes_text(0x00));
+    expect_appended(t, 0x10FFFF, bytes_text(0xF4, 0x8F, 0xBF, 0xBF));
+}
+
+test_append_leaves_the_builder_for_what_utf8_does_not_encode :: (t: *Test_State) #test {
+    b: String_Builder;
+    builder_init(*b);
+    append_string(*b, "ab");
+    expect_equal(t, utf8_append(*b, -1), 0);
+    expect_equal(t, utf8_append(*b, 0xD800), 0);
+    expect_equal(t, utf8_append(*b, 0xDFFF), 0);
+    expect_equal(t, utf8_append(*b, 0x110000), 0);
+    text := builder_to_string(*b);
+    builder_free(*b);
+    expect_equal(t, text, "ab");
+    free(text.data);
+}
+
+test_append_array :: (t: *Test_State) #test {
+    bytes: [..]u8;
+    expect_equal(t, utf8_append_array(*bytes, 0x41), 1);
+    expect_equal(t, utf8_append_array(*bytes, 0xE9), 2);
+    expect_equal(t, utf8_append_array(*bytes, 0x20AC), 3);
+    expect_equal(t, utf8_append_array(*bytes, 0x1F600), 4);
+    expect_equal(t, utf8_append_array(*bytes, 0xDC00), 0);
+    expect_equal(t, utf8_append_array(*bytes, -5), 0);
+    view: string;
+    view.data = bytes.data;
+    view.count = bytes.count;
+    expect_equal(t, view, "Aé€😀");
+    array_free(*bytes);
+}
+
+test_written_then_read :: (t: *Test_State) #test {
+    // A text built a code point at a time reads back the same, a code
+    // point at a time.
+    points := int.[0x24, 0xA2, 0x939, 0x20AC, 0xD55C, 0x10348, 0x1F600, 0x10FFFF, 0x0];
+    b: String_Builder;
+    builder_init(*b);
+    for points { utf8_append(*b, it); }
+    text := builder_to_string(*b);
+    builder_free(*b);
+    expect_equal(t, text.count, 1 + 2 + 3 + 3 + 3 + 4 + 4 + 4 + 1);
+    expect_equal(t, utf8_code_points(text), points.count);
+    index := 0;
+    for points {
+        expect_next(t, text, index, it, utf8_size(it));
+        index += utf8_size(it);
+    }
+    expect_equal(t, index, text.count);
+    free(text.data);
+}
