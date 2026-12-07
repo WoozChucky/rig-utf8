@@ -12,8 +12,14 @@
 //
 // Nothing here allocates but utf8_append and utf8_append_array, which grow
 // what they are given, from the allocator it grows from.
+//
+// Testing is imported for the module's own tests, the #test procedures of
+// src/tests.rig, which `rig test .` runs and `rig build` leaves out of a
+// program.
 #import "Basic";
+#import "Testing";
 
 #load "src/code_point.rig";
 #load "src/read.rig";
 #load "src/write.rig";
+#load "src/tests.rig";
