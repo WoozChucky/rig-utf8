@@ -1,8 +1,17 @@
 # rig-utf8
 
-UTF-8 for [Rig](https://github.com/WoozChucky/rig): it reads a text a code point at a time, checks that a text is well-formed and says where it isn't, and writes code points, from UTF-16's surrogate pairs too, as RFC 3629 has them. It is one Rig module, `utf8`, written in Rig over Basic, which it imports, with Testing for its own tests, and nothing else. [rig-json](https://github.com/WoozChucky/rig-json) reads and writes its strings with it.
+UTF-8 for [Rig](https://github.com/WoozChucky/rig), written in Rig and done by the book. It walks a text a code point at a time, says exactly where a text stops being well-formed, and writes code points back, from UTF-16's surrogate pairs too.
 
-It needs **Rig 0.6.0** or later, which brings module scopes, libraries, and `#test` with the Testing module, which its unit tests are written with.
+- **RFC 3629 to the byte.** It rejects overlong forms, surrogates (CESU-8's pairs included), sequences cut short, stray continuation bytes and anything past U+10FFFF. The tests try every code point, every sequence of one, two and three bytes, every four-byte lead and second byte, and all 2^20 surrogate pairs.
+- **No silent U+FFFD.** A bad byte gives -1 and a size of 0, and a value UTF-8 can't encode appends nothing, so the program chooses what goes in its place: U+FFFD, `\ufffd`, or an error.
+- **Exact positions.** `utf8_valid` gives the index of the first byte that starts no well-formed sequence, ready for an error message.
+- **Never reads past the end.** A sequence's size is checked before any byte after its lead is read.
+- **No allocation to read.** Only the two append procedures allocate, from the builder's or the array's own allocator.
+- **Beside Basic.** No name clashes with Basic's own `utf8_decode`, `utf8_count` and `utf8_encode`, so a program imports both.
+- **At compile time too,** in a `#run`, as at run time.
+- **Small, and tested.** One module, `utf8`, over Basic, with 62 tests that `rig test` runs on Windows and Linux. [rig-json](https://github.com/WoozChucky/rig-json) reads and writes its strings with it.
+
+It needs Rig 0.6.0 or later.
 
 ## Using it
 
