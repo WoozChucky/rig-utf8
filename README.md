@@ -2,7 +2,7 @@
 
 UTF-8 for [Rig](https://github.com/WoozChucky/rig): it reads a text a code point at a time, checks that a text is well-formed and says where it isn't, and writes code points, from UTF-16's surrogate pairs too, as RFC 3629 has them. It is one Rig module, `utf8`, written in Rig over Basic, which it imports, with Testing for its own tests, and nothing else. [rig-json](https://github.com/WoozChucky/rig-json) reads and writes its strings with it.
 
-It needs **Rig 0.6.0**, which brings module scopes, libraries, and `#test` with the Testing module, which its unit tests are written with. Until 0.6.0 is released, it needs Rig built from `main`, at commit `e22bb2ec` or later, the first with `#test`.
+It needs **Rig 0.6.0** or later, which brings module scopes, libraries, and `#test` with the Testing module, which its unit tests are written with.
 
 ## Using it
 
@@ -132,7 +132,7 @@ The test programs are built into `build/tests/`, from the repository's root.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs the tests, `tests/run.sh`, on Linux only, to keep the Actions minutes down; Windows is tested locally, with `tests/run.ps1`, before each push. Until Rig 0.6.0 is released, CI builds Rig from its repository at the commit `RIG_COMMIT` names (with Rig's own `scripts/get_llvm.sh` and `build.sh release`), caching LLVM and the built compiler. Once a release is out, the steps from "Check Rig out" to "Build Rig" can be replaced by a download of the release's archive, `rig-linux-x64.tar.gz`, and its unpacking, with `RIG` naming the `rig` it holds.
+`.github/workflows/ci.yml` runs the tests, `tests/run.sh`, on Linux only, to keep the Actions minutes down; Windows is tested locally, with `tests/run.ps1`, before each push. CI downloads the Rig release `RIG_VERSION` names, `rig-linux-x64.tar.gz`, checks it against the release's `SHA256SUMS`, unpacks it and runs the tests with the `rig` it holds.
 
 ## Licence
 
