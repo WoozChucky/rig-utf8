@@ -1,7 +1,8 @@
 # Downloads Rig's Linux release, the one RIG_VERSION names, and runs
-# utf8's tests with it, on Linux only, to keep the Actions minutes down:
-# Windows is tested locally, with tests/run.ps1, before each push. The
-# archive is checked against the release's SHA256SUMS before it's unpacked.
+# utf8's tests with it, `rig test tests/main.rig`, on Linux only, to keep
+# the Actions minutes down: Windows is tested locally, with the same
+# command, before each push. The archive is checked against the release's
+# SHA256SUMS before it's unpacked.
 
 name: ci
 
@@ -30,6 +31,4 @@ jobs:
           tar xzf rig-linux-x64.tar.gz
 
       - name: Tests
-        env:
-          RIG: .rig/rig
-        run: tests/run.sh
+        run: .rig/rig test tests/main.rig

@@ -1,101 +1,90 @@
 // Writing: utf8_size, and utf8_append and utf8_append_array at the
 // boundary code points of each size; a value UTF-8 doesn't encode appends
 // nothing.
-#load "support/check.rig";
 
-main :: () {
-    run_tests("write", tests);
+test_write_sizes :: (t: *Test_State) #test {
+    expect(t, utf8_size(0) == 1, "U+0000: 1");
+    expect(t, utf8_size(0x7F) == 1, "U+007F: 1");
+    expect(t, utf8_size(0x80) == 2, "U+0080: 2");
+    expect(t, utf8_size(0x7FF) == 2, "U+07FF: 2");
+    expect(t, utf8_size(0x800) == 3, "U+0800: 3");
+    expect(t, utf8_size(0xD7FF) == 3, "U+D7FF: 3");
+    expect(t, utf8_size(0xE000) == 3, "U+E000: 3");
+    expect(t, utf8_size(0xFFFF) == 3, "U+FFFF: 3");
+    expect(t, utf8_size(0x10000) == 4, "U+10000: 4");
+    expect(t, utf8_size(0x10FFFF) == 4, "U+10FFFF: 4");
+    expect(t, utf8_size(-1) == 0, "-1: 0");
+    expect(t, utf8_size(0xD800) == 0, "U+D800: 0");
+    expect(t, utf8_size(0xDFFF) == 0, "U+DFFF: 0");
+    expect(t, utf8_size(0x110000) == 0, "U+110000: 0");
+    expect(t, utf8_size(0x7FFFFFFF) == 0, "2^31 - 1: 0");
 }
 
-tests :: () {
-    sizes();
-    appended();
-    not_encoded();
-    to_an_array();
-    one_after_another();
+test_write_appended :: (t: *Test_State) #test {
+    expect_text(t, encoded(0x0), raw("\\x00"), "U+0000");
+    expect_text(t, encoded(0x41), "A", "U+0041");
+    expect_text(t, encoded(0x7F), raw("\\x7f"), "U+007F");
+    expect_text(t, encoded(0x80), raw("\\xc2\\x80"), "U+0080");
+    expect_text(t, encoded(0xE9), raw("\\xc3\\xa9"), "U+00E9");
+    expect_text(t, encoded(0x7FF), raw("\\xdf\\xbf"), "U+07FF");
+    expect_text(t, encoded(0x800), raw("\\xe0\\xa0\\x80"), "U+0800");
+    expect_text(t, encoded(0x20AC), raw("\\xe2\\x82\\xac"), "U+20AC");
+    expect_text(t, encoded(0xD7FF), raw("\\xed\\x9f\\xbf"), "U+D7FF");
+    expect_text(t, encoded(0xE000), raw("\\xee\\x80\\x80"), "U+E000");
+    expect_text(t, encoded(0xFEFF), raw("\\xef\\xbb\\xbf"), "U+FEFF");
+    expect_text(t, encoded(0xFFFD), raw("\\xef\\xbf\\xbd"), "U+FFFD");
+    expect_text(t, encoded(0xFFFF), raw("\\xef\\xbf\\xbf"), "U+FFFF");
+    expect_text(t, encoded(0x10000), raw("\\xf0\\x90\\x80\\x80"), "U+10000");
+    expect_text(t, encoded(0x1F600), raw("\\xf0\\x9f\\x98\\x80"), "U+1F600");
+    expect_text(t, encoded(0x10FFFF), raw("\\xf4\\x8f\\xbf\\xbf"), "U+10FFFF");
 }
 
-sizes :: () {
-    check(utf8_size(0) == 1, "U+0000: 1");
-    check(utf8_size(0x7F) == 1, "U+007F: 1");
-    check(utf8_size(0x80) == 2, "U+0080: 2");
-    check(utf8_size(0x7FF) == 2, "U+07FF: 2");
-    check(utf8_size(0x800) == 3, "U+0800: 3");
-    check(utf8_size(0xD7FF) == 3, "U+D7FF: 3");
-    check(utf8_size(0xE000) == 3, "U+E000: 3");
-    check(utf8_size(0xFFFF) == 3, "U+FFFF: 3");
-    check(utf8_size(0x10000) == 4, "U+10000: 4");
-    check(utf8_size(0x10FFFF) == 4, "U+10FFFF: 4");
-    check(utf8_size(-1) == 0, "-1: 0");
-    check(utf8_size(0xD800) == 0, "U+D800: 0");
-    check(utf8_size(0xDFFF) == 0, "U+DFFF: 0");
-    check(utf8_size(0x110000) == 0, "U+110000: 0");
-    check(utf8_size(0x7FFFFFFF) == 0, "2^31 - 1: 0");
-}
-
-appended :: () {
-    check_text(encoded(0x0), raw("\\x00"), "U+0000");
-    check_text(encoded(0x41), "A", "U+0041");
-    check_text(encoded(0x7F), raw("\\x7f"), "U+007F");
-    check_text(encoded(0x80), raw("\\xc2\\x80"), "U+0080");
-    check_text(encoded(0xE9), raw("\\xc3\\xa9"), "U+00E9");
-    check_text(encoded(0x7FF), raw("\\xdf\\xbf"), "U+07FF");
-    check_text(encoded(0x800), raw("\\xe0\\xa0\\x80"), "U+0800");
-    check_text(encoded(0x20AC), raw("\\xe2\\x82\\xac"), "U+20AC");
-    check_text(encoded(0xD7FF), raw("\\xed\\x9f\\xbf"), "U+D7FF");
-    check_text(encoded(0xE000), raw("\\xee\\x80\\x80"), "U+E000");
-    check_text(encoded(0xFEFF), raw("\\xef\\xbb\\xbf"), "U+FEFF");
-    check_text(encoded(0xFFFD), raw("\\xef\\xbf\\xbd"), "U+FFFD");
-    check_text(encoded(0xFFFF), raw("\\xef\\xbf\\xbf"), "U+FFFF");
-    check_text(encoded(0x10000), raw("\\xf0\\x90\\x80\\x80"), "U+10000");
-    check_text(encoded(0x1F600), raw("\\xf0\\x9f\\x98\\x80"), "U+1F600");
-    check_text(encoded(0x10FFFF), raw("\\xf4\\x8f\\xbf\\xbf"), "U+10FFFF");
-}
-
-not_encoded :: () {
+test_write_not_encoded :: (t: *Test_State) #test {
     // Negative values, surrogates and values past U+10FFFF: nothing is
     // appended, and 0 given, so the caller says what goes in their place.
     b: String_Builder;
     builder_init(*b);
     append_string(*b, "ab");
-    check(utf8_append(*b, -1) == 0, "-1 appends nothing");
-    check(utf8_append(*b, 0xD800) == 0, "U+D800 appends nothing");
-    check(utf8_append(*b, 0xDBFF) == 0, "U+DBFF appends nothing");
-    check(utf8_append(*b, 0xDC00) == 0, "U+DC00 appends nothing");
-    check(utf8_append(*b, 0xDFFF) == 0, "U+DFFF appends nothing");
-    check(utf8_append(*b, 0x110000) == 0, "U+110000 appends nothing");
-    check(utf8_append(*b, 0x7FFFFFFFFFFFFFFF) == 0, "int's largest appends nothing");
+    expect(t, utf8_append(*b, -1) == 0, "-1 appends nothing");
+    expect(t, utf8_append(*b, 0xD800) == 0, "U+D800 appends nothing");
+    expect(t, utf8_append(*b, 0xDBFF) == 0, "U+DBFF appends nothing");
+    expect(t, utf8_append(*b, 0xDC00) == 0, "U+DC00 appends nothing");
+    expect(t, utf8_append(*b, 0xDFFF) == 0, "U+DFFF appends nothing");
+    expect(t, utf8_append(*b, 0x110000) == 0, "U+110000 appends nothing");
+    expect(t, utf8_append(*b, 0x7FFFFFFFFFFFFFFF) == 0, "int's largest appends nothing");
     text := builder_to_string(*b);
-    check_text(text, "ab", "the builder as it was");
+    expect_text(t, text, "ab", "the builder as it was");
     free(text.data);
     builder_free(*b);
 }
 
-to_an_array :: () {
+test_write_to_an_array :: (t: *Test_State) #test {
     bytes: [..]u8;
-    check(utf8_append_array(*bytes, 0x41) == 1, "U+0041 to an array: 1");
-    check(utf8_append_array(*bytes, 0x7FF) == 2, "U+07FF: 2");
-    check(utf8_append_array(*bytes, 0xFFFF) == 3, "U+FFFF: 3");
-    check(utf8_append_array(*bytes, 0x10FFFF) == 4, "U+10FFFF: 4");
-    check(utf8_append_array(*bytes, 0xDC00) == 0, "U+DC00: 0");
-    check(utf8_append_array(*bytes, -5) == 0, "-5: 0");
+    expect(t, utf8_append_array(*bytes, 0x41) == 1, "U+0041 to an array: 1");
+    expect(t, utf8_append_array(*bytes, 0x7FF) == 2, "U+07FF: 2");
+    expect(t, utf8_append_array(*bytes, 0xFFFF) == 3, "U+FFFF: 3");
+    expect(t, utf8_append_array(*bytes, 0x10FFFF) == 4, "U+10FFFF: 4");
+    expect(t, utf8_append_array(*bytes, 0xDC00) == 0, "U+DC00: 0");
+    expect(t, utf8_append_array(*bytes, -5) == 0, "-5: 0");
     view: string;
     view.data = bytes.data;
     view.count = bytes.count;
-    check_text(view, raw("A\\xdf\\xbf\\xef\\xbf\\xbf\\xf4\\x8f\\xbf\\xbf"), "the array's bytes");
+    expect_text(t, view, raw("A\\xdf\\xbf\\xef\\xbf\\xbf\\xf4\\x8f\\xbf\\xbf"), "the array's bytes");
     array_free(*bytes);
+}
 
+test_write_to_an_array_in_an_arena :: (t: *Test_State) #test {
     // The array grows from its own allocator, here an arena's.
     arena: Arena;
     arena_init(*arena, 4096);
     in_arena: [..]u8;
     in_arena.allocator = arena_allocator(*arena);
     for 1..1000 { utf8_append_array(*in_arena, 0x20AC); }
-    check(in_arena.count == 3000, "3000 bytes in an arena");
+    expect(t, in_arena.count == 3000, "3000 bytes in an arena");
     free_all(arena_allocator(*arena));
 }
 
-one_after_another :: () {
+test_write_one_after_another :: (t: *Test_State) #test {
     // A text built a code point at a time reads back the same, a code
     // point at a time.
     points := int.[0x24, 0xA2, 0x939, 0x20AC, 0xD55C, 0x10348, 0x1F600, 0x10FFFF, 0x0];
@@ -104,14 +93,14 @@ one_after_another :: () {
     for points { utf8_append(*b, it); }
     text := builder_to_string(*b);
     builder_free(*b);
-    check(text.count == 1 + 2 + 3 + 3 + 3 + 4 + 4 + 4 + 1, "25 bytes");
-    check(utf8_code_points(text) == points.count, "9 code points");
+    expect(t, text.count == 1 + 2 + 3 + 3 + 3 + 4 + 4 + 4 + 1, "25 bytes");
+    expect(t, utf8_code_points(text) == points.count, "9 code points");
     index := 0;
     for points {
         code_point, size := utf8_next(text, index);
-        check(code_point == it && size == utf8_size(it), tprint("code point {} read back", it_index));
+        expect(t, code_point == it && size == utf8_size(it), tprint("code point {}, U+{}, read back", it_index, hex(it)));
         index += size;
     }
-    check(index == text.count, "all of it read");
+    expect(t, index == text.count, "all of it read");
     free(text.data);
 }

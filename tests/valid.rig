@@ -1,87 +1,75 @@
 // Whole texts: utf8_valid and where it stops, utf8_code_points, and
 // utf8_bom_size.
-#load "support/check.rig";
 
-main :: () {
-    run_tests("valid", tests);
-}
-
-tests :: () {
-    well_formed();
-    where_it_stops();
-    code_points();
-    byte_order_marks();
-}
-
-well_formed :: () {
-    check_valid("", 0);
-    check_valid("plain ASCII, with a line feed\n", 30);
-    check_valid(raw("\\x00\\x7f"), 2);
-    check_valid(raw("caf\\xc3\\xa9 \\xe2\\x82\\xac5 \\xf0\\x9f\\x98\\x80"), 9);
-    check_valid(raw("\\xef\\xbb\\xbfa"), 2);
+test_valid_well_formed :: (t: *Test_State) #test {
+    expect_valid(t, "", 0);
+    expect_valid(t, "plain ASCII, with a line feed\n", 30);
+    expect_valid(t, raw("\\x00\\x7f"), 2);
+    expect_valid(t, raw("caf\\xc3\\xa9 \\xe2\\x82\\xac5 \\xf0\\x9f\\x98\\x80"), 9);
+    expect_valid(t, raw("\\xef\\xbb\\xbfa"), 2);
     // Every boundary code point, one after another.
-    check_valid(raw("\\x7f\\xc2\\x80\\xdf\\xbf\\xe0\\xa0\\x80\\xed\\x9f\\xbf\\xee\\x80\\x80\\xef\\xbf\\xbf\\xf0\\x90\\x80\\x80\\xf4\\x8f\\xbf\\xbf"), 9);
+    expect_valid(t, raw("\\x7f\\xc2\\x80\\xdf\\xbf\\xe0\\xa0\\x80\\xed\\x9f\\xbf\\xee\\x80\\x80\\xef\\xbf\\xbf\\xf0\\x90\\x80\\x80\\xf4\\x8f\\xbf\\xbf"), 9);
 }
 
-where_it_stops :: () {
+test_valid_where_it_stops :: (t: *Test_State) #test {
     // The index of the first byte that starts no well-formed sequence; the
     // bytes before it are well-formed.
-    check_invalid("\\xff", 0);
-    check_invalid("abc\\xff", 3);
-    check_invalid("abc\\xffdef", 3);
-    check_invalid("\\xc3\\xa9\\xc3", 2);
-    check_invalid("\\xc3\\xa9\\xc3(", 2);
-    check_invalid("\\xe2\\x82\\xac\\xed\\xa0\\x80", 3);
-    check_invalid("\\xf0\\x9f\\x98\\x80\\xc0\\xaf", 4);
-    check_invalid("a\\xf4\\x90\\x80\\x80", 1);
-    check_invalid("ab\\xf0\\x9f\\x98", 2);
-    check_invalid("\\x80abc", 0);
+    expect_invalid(t, "\\xff", 0);
+    expect_invalid(t, "abc\\xff", 3);
+    expect_invalid(t, "abc\\xffdef", 3);
+    expect_invalid(t, "\\xc3\\xa9\\xc3", 2);
+    expect_invalid(t, "\\xc3\\xa9\\xc3(", 2);
+    expect_invalid(t, "\\xe2\\x82\\xac\\xed\\xa0\\x80", 3);
+    expect_invalid(t, "\\xf0\\x9f\\x98\\x80\\xc0\\xaf", 4);
+    expect_invalid(t, "a\\xf4\\x90\\x80\\x80", 1);
+    expect_invalid(t, "ab\\xf0\\x9f\\x98", 2);
+    expect_invalid(t, "\\x80abc", 0);
     // Only the first is said.
-    check_invalid("x\\x80\\xff\\xc0", 1);
+    expect_invalid(t, "x\\x80\\xff\\xc0", 1);
 }
 
-code_points :: () {
-    check(utf8_code_points("") == 0, "\"\" holds none");
-    check(utf8_code_points("abc") == 3, "ASCII: one a byte");
-    check(utf8_code_points(raw("\\xc3\\xa9")) == 1, "U+00E9 is one");
-    check(utf8_code_points(raw("a\\xc3\\xa9\\xe2\\x82\\xac\\xf0\\x9f\\x98\\x80z")) == 5, "a, U+00E9, U+20AC, U+1F600 and z: five");
-    check(utf8_code_points(raw("\\xef\\xbb\\xbf")) == 1, "the byte-order mark is one");
-    check(utf8_code_points(raw("abc\\xff")) == -1, "-1 for a text that isn't well-formed");
-    check(utf8_code_points(raw("\\xe2\\x82")) == -1, "-1 for one cut short");
+test_valid_code_points :: (t: *Test_State) #test {
+    expect(t, utf8_code_points("") == 0, "\"\" holds none");
+    expect(t, utf8_code_points("abc") == 3, "ASCII: one a byte");
+    expect(t, utf8_code_points(raw("\\xc3\\xa9")) == 1, "U+00E9 is one");
+    expect(t, utf8_code_points(raw("a\\xc3\\xa9\\xe2\\x82\\xac\\xf0\\x9f\\x98\\x80z")) == 5, "a, U+00E9, U+20AC, U+1F600 and z: five");
+    expect(t, utf8_code_points(raw("\\xef\\xbb\\xbf")) == 1, "the byte-order mark is one");
+    expect(t, utf8_code_points(raw("abc\\xff")) == -1, "-1 for a text that isn't well-formed");
+    expect(t, utf8_code_points(raw("\\xe2\\x82")) == -1, "-1 for one cut short");
 }
 
-byte_order_marks :: () {
-    check(utf8_bom_size(raw("\\xef\\xbb\\xbf")) == 3, "the mark alone");
-    check(utf8_bom_size(raw("\\xef\\xbb\\xbf{}")) == 3, "the mark, then text");
-    check(utf8_bom_size(raw("\\xef\\xbb\\xbf\\xef\\xbb\\xbf")) == 3, "one mark of two");
-    check(utf8_bom_size("") == 0, "none in \"\"");
-    check(utf8_bom_size("{}") == 0, "none in text");
-    check(utf8_bom_size(raw("\\xef\\xbb")) == 0, "two of its bytes");
-    check(utf8_bom_size(raw("\\xef\\xbb\\xbe")) == 0, "U+FEFE");
-    check(utf8_bom_size(raw("a\\xef\\xbb\\xbf")) == 0, "a mark that isn't first");
-    check(utf8_bom_size(slice(raw("\\xef\\xbb\\xbf"), 0, 2)) == 0, "a view cut short of it");
+test_valid_byte_order_marks :: (t: *Test_State) #test {
+    expect(t, utf8_bom_size(raw("\\xef\\xbb\\xbf")) == 3, "the mark alone");
+    expect(t, utf8_bom_size(raw("\\xef\\xbb\\xbf{}")) == 3, "the mark, then text");
+    expect(t, utf8_bom_size(raw("\\xef\\xbb\\xbf\\xef\\xbb\\xbf")) == 3, "one mark of two");
+    expect(t, utf8_bom_size("") == 0, "none in \"\"");
+    expect(t, utf8_bom_size("{}") == 0, "none in text");
+    expect(t, utf8_bom_size(raw("\\xef\\xbb")) == 0, "two of its bytes");
+    expect(t, utf8_bom_size(raw("\\xef\\xbb\\xbe")) == 0, "U+FEFE");
+    expect(t, utf8_bom_size(raw("a\\xef\\xbb\\xbf")) == 0, "a mark that isn't first");
+    expect(t, utf8_bom_size(slice(raw("\\xef\\xbb\\xbf"), 0, 2)) == 0, "a view cut short of it");
     zeroed: string;
-    check(utf8_bom_size(zeroed) == 0, "none in the zeroed string");
+    expect(t, utf8_bom_size(zeroed) == 0, "none in the zeroed string");
 }
 
-// Checks that `text` is well-formed and holds `count` code points.
-check_valid :: (text: string, count: int, loc: Source_Code_Location = #caller_location) {
+#scope_file
+
+// Expects `text` to be well-formed and to hold `count` code points.
+expect_valid :: (t: *Test_State, text: string, count: int, loc: Source_Code_Location = #caller_location) {
     valid, bad := utf8_valid(text);
-    check(valid && bad == text.count, tprint("{} bytes, well-formed", text.count), loc);
-    check(utf8_code_points(text) == count, tprint("{} code points", count), loc);
+    expect(t, valid && bad == text.count, tprint("{} bytes, well-formed", text.count), loc);
+    expect(t, utf8_code_points(text) == count, tprint("{} code points", count), loc);
 }
 
-// Checks that `text`, as raw writes it, isn't well-formed from `at`.
-check_invalid :: (text: string, at: int, loc: Source_Code_Location = #caller_location) {
+// Expects `text`, as raw writes it, not to be well-formed from `at`, and
+// then the bytes before `at` to be.
+expect_invalid :: (t: *Test_State, text: string, at: int, loc: Source_Code_Location = #caller_location) {
     bytes := raw(text);
     valid, bad := utf8_valid(bytes);
-    checks_run += 1;
-    if !valid && bad == at && utf8_code_points(bytes) == -1 {
-        prefix_valid, prefix_end := utf8_valid(slice(bytes, 0, at));
-        check(prefix_valid && prefix_end == at, tprint("the bytes before {} are well-formed", at), loc);
+    if !expect(t, !valid && bad == at && utf8_code_points(bytes) == -1,
+        tprint("utf8_valid of {}\n    expected: false at {}\n    got:      {} at {}", text, at, valid, bad), loc) {
         return;
     }
-    checks_failed += 1;
-    print("{}:{}:{}: check failed: utf8_valid of {}\n    expected: false at {}\n    got:      {} at {}\n",
-        loc.file, loc.line, loc.column, text, at, valid, bad);
+    prefix_valid, prefix_end := utf8_valid(slice(bytes, 0, at));
+    expect(t, prefix_valid && prefix_end == at, tprint("the bytes before {} are well-formed", at), loc);
 }

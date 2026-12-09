@@ -1,0 +1,116 @@
+// utf8's tests from outside: a program that imports the module, as any
+// program does, and whose #test procedures check it as such a program sees
+// it, with what is too long for a unit test: every code point, every
+// sequence, and utf8 in a #run. `rig test tests/main.rig`, from the
+// repository's root, runs them, and then the module's own unit tests,
+// src/tests.rig's, since the repository's rig.lock says `module utf8`,
+// which makes utf8 the project's own module. Each test runs under
+// Testing's memory debugger, so one that leaves an allocation behind
+// fails.
+//
+// Each file below holds one area's tests, each named test_AREA_WHAT, so
+// that `rig test tests/main.rig test_read_` runs reading's alone:
+//
+// - read.rig: utf8_next on the first and last code point of each size, and
+//   on every kind of sequence it rejects;
+// - valid.rig: utf8_valid and where it stops, utf8_code_points,
+//   utf8_bom_size;
+// - write.rig: utf8_size, utf8_append and utf8_append_array on the boundary
+//   code points and on values UTF-8 doesn't encode;
+// - code_point.rig: utf8_is_scalar, the surrogate tests,
+//   utf8_join_surrogates and utf8_split_surrogates, and every one of the
+//   2^20 surrogate pairs, joined, split back, written and read back;
+// - exhaustive.rig: every code point written and read back; every sequence
+//   of one, two and three bytes, and the four-byte ones of every first and
+//   second byte, read and checked against RFC 3629's rules written a second
+//   way;
+// - compile_time.rig: utf8 in #runs.
+//
+// The program has no main: rig test makes its own.
+#import "Basic";
+#import "Testing";
+#import "utf8";
+
+#load "read.rig";
+#load "valid.rig";
+#load "write.rig";
+#load "code_point.rig";
+#load "exhaustive.rig";
+#load "compile_time.rig";
+
+// ---------------------------------------------------------------------------
+// What the tests share.
+
+// `s` with each \xHH in it (written "\\xHH" in Rig, which has no \x
+// escape), H a hex digit, made the byte it names, for text holding any
+// byte: a copy in the temporary storage, which nothing needs to free.
+raw :: (s: string) -> string {
+    bytes := cast(*u8) talloc(s.count + 1);
+    count := 0;
+    i := 0;
+    while i < s.count {
+        if s[i] == 92 && i + 3 < s.count && s[i + 1] == 120 && is_hex(s[i + 2]) && is_hex(s[i + 3]) {
+            bytes[count] = cast(u8) (digit_value(s[i + 2]) * 16 + digit_value(s[i + 3]));
+            i += 4;
+        } else {
+            bytes[count] = s[i];
+            i += 1;
+        }
+        count += 1;
+    }
+    result: string;
+    result.data = bytes;
+    result.count = count;
+    return result;
+}
+
+is_hex :: (c: u8) -> bool {
+    value := digit_value(c);
+    return value >= 0 && value < 16;
+}
+
+// `value` in hex digits, in the temporary storage, for a message.
+hex :: (value: int) -> string {
+    if value < 0 { return tprint("-{}", hex(-value)); }
+    b: String_Builder;
+    builder_init(*b, TEMPORARY_ALLOCATOR);
+    append_int(*b, value, 16);
+    return builder_to_string(*b, TEMPORARY_ALLOCATOR);
+}
+
+// Expects `got` to be `expected`, saying both, and what they are, when it
+// isn't.
+expect_text :: (t: *Test_State, got: string, expected: string, what: string, loc: Source_Code_Location = #caller_location) -> bool {
+    return expect(t, got == expected, tprint("{}\n    expected: {}\n    got:      {}", what, expected, got), loc);
+}
+
+// Expects utf8_next to read `code_point`, in `size` bytes, at byte `index`
+// of `text`.
+expect_next :: (t: *Test_State, text: string, index: int, code_point: int, size: int, loc: Source_Code_Location = #caller_location) -> bool {
+    got, got_size := utf8_next(text, index);
+    return expect(t, got == code_point && got_size == size,
+        tprint("utf8_next at {}\n    expected: U+{} in {} bytes\n    got:      U+{} in {} bytes", index, hex(code_point), size, hex(got), got_size), loc);
+}
+
+// Expects `text`, written as raw writes it, to start with no well-formed
+// sequence: utf8_next gives -1 and 0 at its first byte, utf8_valid says it
+// isn't well-formed there, and utf8_code_points gives -1.
+expect_rejected :: (t: *Test_State, text: string, what: string, loc: Source_Code_Location = #caller_location) {
+    bytes := raw(text);
+    code_point, size := utf8_next(bytes, 0);
+    valid, bad := utf8_valid(bytes);
+    expect(t, code_point == -1 && size == 0, tprint("utf8_next rejects {}, {}", text, what), loc);
+    expect(t, !valid && bad == 0, tprint("utf8_valid rejects {} at 0, {}", text, what), loc);
+    expect(t, utf8_code_points(bytes) == -1, tprint("utf8_code_points rejects {}, {}", text, what), loc);
+}
+
+// `code_point`'s UTF-8 sequence, as utf8_append writes it, in the
+// temporary storage: "" for a value UTF-8 doesn't encode.
+encoded :: (code_point: int) -> string {
+    b: String_Builder;
+    builder_init(*b);
+    utf8_append(*b, code_point);
+    text := builder_to_string(*b, TEMPORARY_ALLOCATOR);
+    builder_free(*b);
+    return text;
+}

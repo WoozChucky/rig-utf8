@@ -1,11 +1,9 @@
 // utf8 in a #run, while compiling (spec 7.8): reading, checking and
 // writing run on Rig's interpreter as they do at run time. A #run's result
 // can't hold a resizable array, so each gives back a number or a string.
-#load "support/check.rig";
-
-main :: () {
-    run_tests("compile_time", tests);
-}
+// The constants below are what the #runs gave, made while rig test builds
+// the program; the tests check them when it runs, and that the same
+// procedures give the same at run time.
 
 POINTS :: int.[0x41, 0xE9, 0x7FF, 0x800, 0x20AC, 0xFFFF, 0x10000, 0x1F600, 0x10FFFF];
 
@@ -20,6 +18,44 @@ SURROGATE_SIZE :: #run utf8_size(0xD800);
 FIRST_BAD :: #run first_bad_of_bad_text();
 BOM :: #run bom_of_marked_text();
 LEAKS :: #run leaks_while_compiling();
+
+test_compile_time_written_and_read :: (t: *Test_State) #test {
+    expect_text(t, TEXT, raw("A\\xc3\\xa9\\xdf\\xbf\\xe0\\xa0\\x80\\xe2\\x82\\xac\\xef\\xbf\\xbf\\xf0\\x90\\x80\\x80\\xf0\\x9f\\x98\\x80\\xf4\\x8f\\xbf\\xbf"), "written while compiling");
+    expect(t, CODE_POINTS == POINTS.count, tprint("9 code points, counted while compiling: {}", CODE_POINTS));
+    expected_sum := 0;
+    for POINTS { expected_sum += it; }
+    expect(t, SUM == expected_sum, tprint("read back while compiling: the sum {}, not {}", SUM, expected_sum));
+}
+
+test_compile_time_surrogates :: (t: *Test_State) #test {
+    expect(t, PAIR == 0x1F600, tprint("a pair combined while compiling: U+{}", hex(PAIR)));
+    expect(t, UNPAIRED == -1, tprint("and one that isn't a pair: {}", UNPAIRED));
+    expect(t, SPLIT == 0xD83DDE00, tprint("a code point split while compiling: {}", hex(SPLIT)));
+}
+
+test_compile_time_sizes :: (t: *Test_State) #test {
+    expect(t, SIZE == 4 && SURROGATE_SIZE == 0, tprint("sizes while compiling: U+10FFFF {}, U+D800 {}", SIZE, SURROGATE_SIZE));
+}
+
+test_compile_time_checked :: (t: *Test_State) #test {
+    expect(t, FIRST_BAD == 4, tprint("an overlong form found while compiling: at {}", FIRST_BAD));
+    expect(t, BOM == 3, tprint("a byte-order mark while compiling: {} bytes", BOM));
+}
+
+test_compile_time_nothing_left :: (t: *Test_State) #test {
+    expect(t, LEAKS == 0, tprint("nothing left while compiling: {} allocations", LEAKS));
+}
+
+test_compile_time_the_same_at_run_time :: (t: *Test_State) #test {
+    // The same, at run time, gives the same.
+    text := text_of_points();
+    expect_text(t, text, TEXT, "the same text at run time");
+    expect(t, sum_of_points(text) == SUM, "the same sum at run time");
+    free(text.data);
+    expect(t, first_bad_of_bad_text() == FIRST_BAD, "the same index at run time");
+}
+
+#scope_file
 
 // POINTS written one after another.
 text_of_points :: () -> string {
@@ -109,26 +145,4 @@ leaks_while_compiling :: () -> int {
     memory_debugger_free(*debugger);
     builder_free(*output);
     return left;
-}
-
-tests :: () {
-    check_text(TEXT, raw("A\\xc3\\xa9\\xdf\\xbf\\xe0\\xa0\\x80\\xe2\\x82\\xac\\xef\\xbf\\xbf\\xf0\\x90\\x80\\x80\\xf0\\x9f\\x98\\x80\\xf4\\x8f\\xbf\\xbf"), "written while compiling");
-    check(CODE_POINTS == POINTS.count, "9 code points, counted while compiling");
-    expected_sum := 0;
-    for POINTS { expected_sum += it; }
-    check(SUM == expected_sum, "read back while compiling");
-    check(PAIR == 0x1F600, "a pair combined while compiling");
-    check(UNPAIRED == -1, "and one that isn't a pair");
-    check(SPLIT == 0xD83DDE00, "a code point split while compiling");
-    check(SIZE == 4 && SURROGATE_SIZE == 0, "sizes while compiling");
-    check(FIRST_BAD == 4, "an overlong form found while compiling");
-    check(BOM == 3, "a byte-order mark while compiling");
-    check(LEAKS == 0, "nothing left while compiling");
-
-    // The same, at run time, gives the same.
-    text := text_of_points();
-    check_text(text, TEXT, "the same text at run time");
-    check(sum_of_points(text) == SUM, "the same sum at run time");
-    free(text.data);
-    check(first_bad_of_bad_text() == FIRST_BAD, "the same index at run time");
 }
