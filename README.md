@@ -2,7 +2,7 @@
 
 UTF-8 for [Rig](https://github.com/WoozChucky/rig): it reads a text a code point at a time, checks that a text is well-formed and says where it isn't, and writes code points, from UTF-16's surrogate pairs too, as RFC 3629 has them. It is one Rig module, `utf8`, written in Rig over Basic, which it imports, with Testing for its own tests, and nothing else. [rig-json](https://github.com/WoozChucky/rig-json) reads and writes its strings with it.
 
-It needs **Rig 0.6.0**, which brings module scopes, libraries, and `#test` with the Testing module, which its unit tests are written with. Until 0.6.0 is released, it needs Rig built from `main`, at commit `e22bb2ec` or later, the first with `#test`.
+It needs **Rig 0.6.0** or later, which brings module scopes, libraries, and `#test` with the Testing module, which its unit tests are written with.
 
 ## Using it
 
@@ -98,41 +98,29 @@ These are the module's public names, all procedures; everything else is `#scope_
 
 ## Testing
 
-The module has two kinds of tests.
-
-**Unit tests** are the `#test` procedures of `src/tests.rig`, part of the module, so they reach what is `#scope_module` too (`encode`, `is_surrogate`, the constants). They cover each procedure on its boundary code points and on each kind of sequence it rejects, with Testing's checks and under its memory debugger. `rig build` checks them and leaves them out of a program; `rig test` runs them, from the repository's root:
+The tests are `#test` procedures, which Rig's own runner, `rig test`, finds, runs and reports, each under Testing's memory debugger. One command runs them all, on Windows and Linux alike, from the repository's root:
 
 ```sh
-rig test .                        # all of them
-rig test . next                   # those whose name contains "next"
+rig test tests/main.rig           # all of them
+rig test tests/main.rig read      # those whose name contains "read"
 ```
 
-It builds `.build/utf8-test`, runs it, and prints a line a test, `utf8.test_size ... PASS (12 checks)`, a failure's place under its test, and the counts; its exit status is 1 when a test fails.
+It builds `.build/main-test` (`main-test.exe` on Windows) in the current directory, runs it, and prints a line a test, `test_read_boundaries ... PASS (18 checks)`, each failure's place and what failed under its test, and the counts; its exit status is 1 when a test fails.
 
-**Test programs** check the module from outside, as a program that imports it sees it, and hold what is too long for a unit test. Each program in `tests/` is a Rig program that imports `utf8` (the repository's `rig.lock` says `module utf8`, so the tests find the module at the root), runs its checks with Basic's memory debugger as the context's allocator, prints each failure and a line of counts, and exits with status 1 when a check fails or memory isn't freed.
+**Tests from outside** are those of `tests/main.rig`, a program that imports `utf8` (the repository's `rig.lock` says `module utf8`, so it finds the module at the root) and checks it as any program that imports it sees it, with what is too long for a unit test. Each file it loads holds one area's tests, named `test_AREA_WHAT`:
 
 - `read.rig`: `utf8_next` on the first and last code point of each size, and on every kind of sequence it rejects;
 - `valid.rig`: `utf8_valid` and where it stops, `utf8_code_points`, `utf8_bom_size`;
 - `write.rig`: `utf8_size`, `utf8_append` and `utf8_append_array` on the boundary code points and on values UTF-8 doesn't encode;
 - `code_point.rig`: `utf8_is_scalar`, the surrogate tests, `utf8_join_surrogates` and `utf8_split_surrogates`, and every one of the 2^20 surrogate pairs, joined, split back, written and read back;
 - `exhaustive.rig`: every code point written and read back; every sequence of one, two and three bytes, and the four-byte ones of every first and second byte, read and checked against RFC 3629's rules written a second way;
-- `compile_time.rig`: utf8 in `#run`s.
+- `compile_time.rig`: utf8 in `#run`s, whose results the tests check.
 
-To run the unit tests, then build and run every test program, from anywhere:
-
-```sh
-tests/run.sh                      # Linux; RIG=path/to/rig tests/run.sh for another rig
-```
-
-```powershell
-pwsh tests/run.ps1                # Windows; -Rig path\to\rig.exe for another rig
-```
-
-The test programs are built into `build/tests/`, from the repository's root.
+**Unit tests** are the `#test` procedures of `src/tests.rig`, part of the module, so they reach what is `#scope_module` too (`encode`, `is_surrogate`, the constants). They cover each procedure on its boundary code points and on each kind of sequence it rejects. `rig test tests/main.rig` runs them after the tests from outside, since `utf8` is the project's own module, each named after the module, `utf8.test_size`; `rig test .` runs them alone. `rig build` checks every test and leaves it out of a program.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs the tests, `tests/run.sh`, on Linux only, to keep the Actions minutes down; Windows is tested locally, with `tests/run.ps1`, before each push. Until Rig 0.6.0 is released, CI builds Rig from its repository at the commit `RIG_COMMIT` names (with Rig's own `scripts/get_llvm.sh` and `build.sh release`), caching LLVM and the built compiler. Once a release is out, the steps from "Check Rig out" to "Build Rig" can be replaced by a download of the release's archive, `rig-linux-x64.tar.gz`, and its unpacking, with `RIG` naming the `rig` it holds.
+`.github/workflows/ci.yml` runs the tests on Linux only, to keep the Actions minutes down; Windows is tested locally, with the same command, before each push. CI downloads the Rig release `RIG_VERSION` names, `rig-linux-x64.tar.gz`, checks it against the release's `SHA256SUMS`, unpacks it and runs `.rig/rig test tests/main.rig` with the `rig` it holds.
 
 ## Licence
 

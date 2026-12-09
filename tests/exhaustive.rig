@@ -3,19 +3,12 @@
 // read by utf8_next and checked against RFC 3629's rules, written here a
 // second way: by the bit patterns of the bytes, then the code point's
 // range for its size.
-#load "support/check.rig";
+//
+// Each test makes one check of the whole, so a test's count says nothing
+// of how many it tried; a sequence on which utf8_next and the rules
+// disagree is a failure of its own too, for the first 20 of a test.
 
-main :: () {
-    run_tests("exhaustive", tests);
-}
-
-tests :: () {
-    every_code_point();
-    every_short_sequence();
-    four_byte_sequences();
-}
-
-every_code_point :: () {
+test_exhaustive_every_code_point :: (t: *Test_State) #test {
     // Each scalar value's sequence, as utf8_append writes it, is
     // utf8_size's bytes and reads back as itself, by utf8_next and by the
     // reference decoder below; each surrogate writes nothing.
@@ -45,61 +38,70 @@ every_code_point :: () {
         }
     }
     builder_free(*b);
-    check(wrong == 0, tprint("every code point: {} wrong, the first U+{}", wrong, hex(first_wrong)));
+    expect(t, wrong == 0, tprint("every code point: {} wrong, the first U+{}", wrong, hex(first_wrong)));
 }
 
-every_short_sequence :: () {
+test_exhaustive_one_byte :: (t: *Test_State) #test {
+    // 00-7F alone.
     bytes: [4]u8;
     text: string;
     text.data = bytes.data;
-
-    // One byte: 00-7F alone.
     text.count = 1;
     accepted := 0;
     wrong := 0;
     for a: 0..255 {
         bytes[0] = cast(u8) a;
-        if !agrees(text) { wrong += 1; }
+        if !agrees(t, text) { wrong += 1; }
         code_point, size := utf8_next(text, 0);
         if size > 0 { accepted += 1; }
     }
-    check(wrong == 0 && accepted == 128, tprint("one byte: {} wrong, {} accepted", wrong, accepted));
+    expect(t, wrong == 0 && accepted == 128, tprint("one byte: {} wrong, {} accepted", wrong, accepted));
+}
 
-    // Two: U+0080 to U+07FF, 1920 of them.
+test_exhaustive_two_bytes :: (t: *Test_State) #test {
+    // U+0080 to U+07FF, 1920 of them.
+    bytes: [4]u8;
+    text: string;
+    text.data = bytes.data;
     text.count = 2;
-    accepted = 0;
-    wrong = 0;
+    accepted := 0;
+    wrong := 0;
     for a: 0..255 {
         for c: 0..255 {
             bytes[0] = cast(u8) a;
             bytes[1] = cast(u8) c;
-            if !agrees(text) { wrong += 1; }
+            if !agrees(t, text) { wrong += 1; }
             code_point, size := utf8_next(text, 0);
             if size == 2 { accepted += 1; }
         }
     }
-    check(wrong == 0 && accepted == 0x800 - 0x80, tprint("two bytes: {} wrong, {} accepted", wrong, accepted));
+    expect(t, wrong == 0 && accepted == 0x800 - 0x80, tprint("two bytes: {} wrong, {} accepted", wrong, accepted));
+}
 
-    // Three: U+0800 to U+FFFF but for the 2048 surrogates, 61440.
+test_exhaustive_three_bytes :: (t: *Test_State) #test {
+    // U+0800 to U+FFFF but for the 2048 surrogates, 61440.
+    bytes: [4]u8;
+    text: string;
+    text.data = bytes.data;
     text.count = 3;
-    accepted = 0;
-    wrong = 0;
+    accepted := 0;
+    wrong := 0;
     for a: 0..255 {
         for c: 0..255 {
             for d: 0..255 {
                 bytes[0] = cast(u8) a;
                 bytes[1] = cast(u8) c;
                 bytes[2] = cast(u8) d;
-                if !agrees(text) { wrong += 1; }
+                if !agrees(t, text) { wrong += 1; }
                 code_point, size := utf8_next(text, 0);
                 if size == 3 { accepted += 1; }
             }
         }
     }
-    check(wrong == 0 && accepted == 0x10000 - 0x800 - 0x800, tprint("three bytes: {} wrong, {} accepted", wrong, accepted));
+    expect(t, wrong == 0 && accepted == 0x10000 - 0x800 - 0x800, tprint("three bytes: {} wrong, {} accepted", wrong, accepted));
 }
 
-four_byte_sequences :: () {
+test_exhaustive_four_bytes :: (t: *Test_State) #test {
     // Every first and second byte, with third and fourth bytes from each
     // edge of the continuation range and just outside it.
     edges := u8.[0x00, 0x7F, 0x80, 0x81, 0x9F, 0xA0, 0xBF, 0xC0, 0xFF];
@@ -116,27 +118,40 @@ four_byte_sequences :: () {
                     bytes[1] = cast(u8) c;
                     bytes[2] = d;
                     bytes[3] = e;
-                    if !agrees(text) { wrong += 1; }
+                    if !agrees(t, text) { wrong += 1; }
                 }
             }
         }
     }
-    check(wrong == 0, tprint("four bytes: {} wrong", wrong));
+    expect(t, wrong == 0, tprint("four bytes: {} wrong", wrong));
 }
 
-// The disagreements printed so far: the first 20 are.
-reported := 0;
+#scope_file
 
-// Whether utf8_next reads the start of `text` as the rules below do.
-agrees :: (text: string) -> bool {
+// Whether utf8_next reads the start of `text` as the rules below do. When
+// it doesn't, the sequence is a failure of t's, while t has had fewer than
+// 20, so that a broken utf8_next says where without saying it a million
+// times.
+agrees :: (t: *Test_State, text: string, loc: Source_Code_Location = #caller_location) -> bool {
     expected, expected_size := reference_next(text);
     code_point, size := utf8_next(text, 0);
     if code_point == expected && size == expected_size { return true; }
-    if reported < 20 {
-        reported += 1;
-        print("utf8_next of {} bytes from 0x{}: U+{} in {}, not U+{} in {}\n", text.count, hex(cast(int) text[0]), hex(code_point), size, hex(expected), expected_size);
+    if t.failures < 20 {
+        fail(t, tprint("utf8_next of {}: U+{} in {}, not U+{} in {}", bytes_of(text), hex(code_point), size, hex(expected), expected_size), loc);
     }
     return false;
+}
+
+// `text`'s bytes, in hex, a space between each two, for a message.
+bytes_of :: (text: string) -> string {
+    b: String_Builder;
+    builder_init(*b, TEMPORARY_ALLOCATOR);
+    for text {
+        if it_index > 0 { append_string(*b, " "); }
+        if it < 0x10 { append_string(*b, "0"); }
+        append_int(*b, cast(int) it, 16);
+    }
+    return builder_to_string(*b, TEMPORARY_ALLOCATOR);
 }
 
 // RFC 3629's decoding, as its section 3 writes it: the lead byte's high
